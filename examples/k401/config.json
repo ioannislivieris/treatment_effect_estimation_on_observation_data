@@ -1,0 +1,33 @@
+{
+  "name": "Effect of 401(k) Eligibility on Net Financial Assets",
+  "data": "https://github.com/VC2015/DMLonGitHub/raw/master/sipp1991.dta",
+
+  "treatment": {"column": "e401"},
+  "outcome":   {"column": "net_tfa", "type": "continuous", "direction": "beneficial"},
+
+  "covariates": ["age", "inc", "educ", "fsize", "marr", "twoearn", "db", "pira", "hown"],
+  "categorical": [],
+
+  "problem_description": "problem_description.md",
+  "data_description": "data_description.md",
+  "actionable": true,
+
+  "split": {"eval_size": 0.2, "policy_size": 0.2, "seed": 1983, "stratify": "auto"},
+  "n_bootstrap": 1000,
+
+  "propensity_tuning": {"max_depth": [3, 4, 5, 6, 8], "target_smd": 0.10, "cv": 5},
+
+  "_models_comment": "Hyperparameters are set in main.py (MODEL_PARAMS['k401']).",
+  "models": {
+    "S-LR": {},
+    "T-LR": {},
+    "R-Forest": {},
+    "S-GBM": {},
+    "C-XGBoost": {},
+    "C-XGBoost (treg)": {},
+    "Causal Forest": {},
+    "DR-Learner": {},
+    "Dragonnet": {"enabled": false,
+                  "_comment": "Disabled because training is very slow (two Keras phases, up to 400 epochs) and needs TensorFlow. Set enabled to true to include it."}
+  }
+}

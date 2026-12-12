@@ -38,12 +38,15 @@ class T_Learner:
         self.model_1 = clone(base_learner)
 
         # Initialize propensity score model (defaults to a balanced random forest)
-        self.propensity_model = propensity_model or RandomForestClassifier(
-            n_estimators=100,
-            max_depth=3,
-            class_weight='balanced',
-            n_jobs=-1,
-            random_state=42,
+        self.propensity_model = (
+            propensity_model if propensity_model is not None
+            else RandomForestClassifier(
+                n_estimators=100,
+                max_depth=3,
+                class_weight='balanced',
+                n_jobs=-1,
+                random_state=42,
+            )
         )
         
     def fit(self, X, T, Y):
@@ -90,7 +93,7 @@ class T_Learner:
             Dictionary containing:
             - 'y_0_hat': Predicted outcome under control.
             - 'y_1_hat': Predicted outcome under treatment.
-            - 'propensity_score': Estimated probability of control assignment.
+            - 'propensity_score': Estimated probability of treatment assignment, P(T=1|X).
         """
 
         # Generate structured causal predictions

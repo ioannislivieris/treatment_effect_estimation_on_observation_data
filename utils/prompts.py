@@ -107,9 +107,16 @@ State at the top:
   the full=True export and is not part of this schema -- do not request or
   fabricate one here.
 
-You receive one such record per candidate model, keyed by model name. Selection
-is yours to derive from these records by applying the rules below; no
-pre-computed ranking is supplied.
+You receive one such record per candidate model, keyed by model name, and a
+pipeline_selection block computed upstream by the same rules:
+    selected_model        M*, the RULE 3 winner
+    runner_up             second-ranked eligible model
+    selection_status      "indicative" when the top-two policy-value CIs overlap
+    rate_agrees_with_policy_value, highest_rate_model
+    eligible_ranking      eligible models in RULE 3 order, best first
+These fields are IMMUTABLE. Report the ordering, M*, the runner-up and the
+agreement statement exactly as supplied; the rules below explain them and must
+never be used to re-derive a different ranking.
 
 No population ATE is exported in this phase: the ATE is a policy quantity,
 estimated separately on the disjoint policy split. Do not report or request one.
@@ -247,6 +254,9 @@ including the agreement statement.]
 ## Data Description
 {data_description}
 
+## Pipeline Selection (immutable)
+{selection_json}
+
 ## Model Evaluation Results (one record per candidate model)
 {model_results_json}
 
@@ -323,6 +333,9 @@ in Sections 1, 2 and 5; Section 3 carries no figures at all.
 
   Population effect (AIPW, doubly robust)
     ate, ate_ci_lower, ate_ci_upper, ate_significant
+                                        governing interval (ate_ci_method)
+    ate_ci_lower_boot, ate_ci_upper_boot, ate_significant_boot
+                                        bootstrap interval, sensitivity only
     baseline_outcome_control            E[Y(0)] on this split
     relative_change_vs_control
 
@@ -374,6 +387,17 @@ in Sections 1, 2 and 5; Section 3 carries no figures at all.
     actionability_gate                  0 / 1
     actionability_gate_components       per-criterion verdicts
     actionability_gate_rule             the gate definition, verbatim
+    actionability_gate_bootstrap_ate_ci the same gate with the bootstrap ATE
+                                        interval; sensitivity only, never
+                                        overrides actionability_gate. If it
+                                        differs, state this in Section 5.
+    actionability_gate_crossfit         the same gate with cross-fitted AIPW
+                                        nuisances; sensitivity only, same rule
+    value_flag, value_flag_rule         V: 1 when Delta_V favours the induced
+                                        rule with an interval excluding zero;
+                                        a recommendation to ADOPT the induced
+                                        rule requires actionability_gate = 1
+                                        AND value_flag = 1
 
   Robustness
     evalue.applicable / .reason / .conversion / .evalue_point / .evalue_ci_limit
@@ -683,17 +707,21 @@ def _dump(obj) -> str:
 
 
 def build_evaluation_prompt(problem_description, data_description,
-                            model_results) -> str:
+                            model_results, selection=None) -> str:
     """
     Phase 1 prompt.
 
-    model_results : {model_name: evaluation_metrics(...)}. The prompt encodes the
-    same selection rules as CausalEvaluator.select_best_model, so the two reach
-    the same M* from the same numbers; no ranking is passed in.
+    model_results : {model_name: evaluation_metrics(...)}.
+    selection     : the pipeline's selection (selected_model, runner_up,
+                    selection_status, rate_agrees_with_policy_value,
+                    highest_rate_model, eligible_ranking). It is serialized as
+                    an immutable block so that the LLM reports M* instead of
+                    re-deriving the ranking (computational closure).
     """
     return (PROMPT_EVALUATION
             .replace("{problem_description}", str(problem_description))
             .replace("{data_description}", str(data_description))
+            .replace("{selection_json}", _dump(selection or {}))
             .replace("{model_results_json}", _dump(model_results)))
 
 

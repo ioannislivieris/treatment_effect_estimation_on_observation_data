@@ -57,12 +57,15 @@ class CXGBoost:
             raise ValueError(f"Unknown task: {task}. Must be 'binary' or 'multiclass'")
         
         # Initialize propensity score model
-        self.propensity_model = propensity_model or RandomForestClassifier(
-            n_estimators=100,
-            max_depth=3,
-            class_weight='balanced',
-            n_jobs=-1,
-            random_state=42,
+        self.propensity_model = (
+            propensity_model if propensity_model is not None
+            else RandomForestClassifier(
+                n_estimators=100,
+                max_depth=3,
+                class_weight='balanced',
+                n_jobs=-1,
+                random_state=42,
+            )
         )
 
     def fit(self, X: np.ndarray, t: np.ndarray, y: np.ndarray) -> None:

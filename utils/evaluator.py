@@ -207,6 +207,53 @@ def _rate(psi, score, weight, n_boot, rng, ci_z: float = 1.96,
             "_rate_se": sd}
 
 
+def _ess(w: np.ndarray) -> float:
+    """Kish effective sample size of a weight vector."""
+    w = np.asarray(w, dtype=float)
+    s2 = float(np.sum(w ** 2))
+    return float(np.sum(w) ** 2 / s2) if s2 > 0 else 0.0
+
+
+def _toc_at(psi_b: np.ndarray, score: np.ndarray, u: float,
+            rng: np.random.Generator) -> float:
+    """TOC(u): mean benefit pseudo-outcome in the top-u fraction minus overall."""
+    n = psi_b.size
+    k = max(int(np.floor(u * n)), 1)
+    order = np.lexsort((rng.random(n), -score))
+    return float(np.mean(psi_b[order[:k]]) - np.mean(psi_b))
+
+
+def _blp(psi: np.ndarray, tau: np.ndarray) -> Dict[str, Any]:
+    """
+    Best-linear-predictor calibration test (Chernozhukov et al., 2018,
+    generic ML inference; Athey and Wager, 2019): OLS of the AIPW scores on
+    (1, tau_hat - mean(tau_hat)) with HC1 standard errors. beta_2 = 1 means the
+    predicted heterogeneity is well calibrated; beta_2 > 0 with an interval
+    excluding zero is evidence that the model captures heterogeneity.
+    """
+    n = psi.size
+    tc = tau - tau.mean()
+    if n < 3 or float(np.var(tc)) <= 1e-24:
+        return {"beta_1": None, "beta_2": None, "beta_2_se": None,
+                "beta_2_p_value": None, "applicable": False,
+                "reason": "predicted CATE has no variation"}
+    Z = np.column_stack([np.ones(n), tc])
+    ZtZ_inv = np.linalg.inv(Z.T @ Z)
+    beta = ZtZ_inv @ Z.T @ psi
+    res = psi - Z @ beta
+    meat = (Z * res[:, None] ** 2).T @ Z
+    V = ZtZ_inv @ meat @ ZtZ_inv * n / (n - 2)
+    se = np.sqrt(np.diag(V))
+    z2 = beta[1] / se[1] if se[1] > 0 else np.nan
+    p2 = 2.0 * (1.0 - 0.5 * (1.0 + erf(abs(z2) / sqrt(2.0)))) if np.isfinite(z2) else None
+    return {"beta_1": float(beta[0]), "beta_1_se": float(se[0]),
+            "beta_2": float(beta[1]), "beta_2_se": float(se[1]),
+            "beta_2_ci_lower": float(beta[1] - 1.96 * se[1]),
+            "beta_2_ci_upper": float(beta[1] + 1.96 * se[1]),
+            "beta_2_p_value": None if p2 is None else float(p2),
+            "applicable": True}
+
+
 def _smd(X, T, w=None) -> np.ndarray:
     m1, m0 = T == 1, T == 0
     if w is None:
@@ -293,7 +340,7 @@ class CausalEvaluator:
     positivity_share_threshold : float, optional
         A positivity warning is raised when the overlap-violation share
         exceeds this value. Default: ``DEFAULT_POSITIVITY_SHARE_THRESHOLD``
-        (0.10).
+        (0.01).
     evalue_moderate_threshold, evalue_robust_threshold : float, optional
         E-value interpretation bands: "fragile" at or below the first,
         "robust" above the second, "moderate" in between. Defaults:
@@ -349,7 +396,7 @@ class CausalEvaluator:
     DEFAULT_MINORITY_ARM_SEVERE_THRESHOLD = 0.05
     DEFAULT_PROPENSITY_EXTREME_LO = 0.05
     DEFAULT_PROPENSITY_EXTREME_HI = 0.95
-    DEFAULT_POSITIVITY_SHARE_THRESHOLD = 0.10
+    DEFAULT_POSITIVITY_SHARE_THRESHOLD = 0.01       # paper: <= 1% outside [0.05, 0.95]
 
     DEFAULT_EVALUE_MODERATE_THRESHOLD = 1.5
     DEFAULT_EVALUE_ROBUST_THRESHOLD = 2.0
@@ -529,7 +576,7 @@ class CausalEvaluator:
 
     # --- internals ---------------------------------------------------------
 
-    def _prep(self, y_pred_0, y_pred_1, propensity, X, Y, T):
+    def _prep(self, y_pred_0, y_pred_1, propensity, X, Y, T, tau_pred=None):
         mu0, mu1 = _1d(y_pred_0), _1d(y_pred_1)
         g0, Yv, Tv = _1d(propensity), _1d(Y), _1d(T)
         Xm, cols = _2d(X)
@@ -552,7 +599,12 @@ class CausalEvaluator:
         lo, hi = self.propensity_clip
         n_clip = int(np.sum((g0 < lo) | (g0 > hi)))
         g = np.clip(g0, lo, hi)
-        tau = mu1 - mu0
+        # A learner whose effect estimate is not mu1 - mu0 (the DR-learner's
+        # final-stage regression) passes it as tau_pred; mu0, mu1 still enter
+        # the factual fit, the AIPW scores and the DR policy value.
+        tau = mu1 - mu0 if tau_pred is None else _1d(tau_pred)
+        if tau.size != n:
+            raise ValueError(f"tau_pred has length {tau.size}, expected {n}")
         tau = np.round(tau, self.tau_decimals) + 0.0  # + 0.0 turns -0.0 into 0.0
         benefit = self.benefit_sign * tau
         psi = _aipw(mu0, mu1, g, Yv, Tv)
@@ -566,7 +618,8 @@ class CausalEvaluator:
         rng = np.random.default_rng(random_state)
         n, mu0, mu1 = p["n"], p["mu0"], p["mu1"]
         g, Y, T, pol, psi = p["g"], p["Y"], p["T"], p["policy"], p["psi"]
-        out = {k: [] for k in ("pv", "ht", "dr", "ate", "dv_ipw", "dv_dr")}
+        out = {k: [] for k in ("pv", "ht", "dr", "ate", "dv_ipw", "dv_dr",
+                               "pv_all", "pv_none", "ybar")}
         for k in (masks or {}):
             out[f"cate_{k}"] = []
         for _ in range(self.n_bootstrap):
@@ -580,6 +633,9 @@ class CausalEvaluator:
             out["pv"].append(v["hajek"]); out["ht"].append(v["ht"])
             out["dr"].append(dr); out["ate"].append(float(np.mean(psib)))
             out["dv_ipw"].append(v["hajek"] - yb); out["dv_dr"].append(dr - yb)
+            out["pv_all"].append(_pv(np.ones_like(pb), gb, Yb, Tb)["hajek"])
+            out["pv_none"].append(_pv(np.zeros_like(pb), gb, Yb, Tb)["hajek"])
+            out["ybar"].append(yb)
             for k, msk in (masks or {}).items():
                 s = msk[i]
                 if s.sum() >= 2:
@@ -626,6 +682,8 @@ class CausalEvaluator:
                 "ate_ci_upper": ate + z * se,
                 "ate_significant": bool((ate - z * se) * (ate + z * se) > 0),
                 "ate_ci_lower_boot": lo_b, "ate_ci_upper_boot": hi_b,
+                "ate_significant_boot": (None if lo_b is None or hi_b is None
+                                         else bool(lo_b * hi_b > 0)),
                 "ate_plugin": float(np.mean(p["tau"])),
                 "baseline_outcome_control": y0,
                 "relative_change_vs_control": (float(ate / y0)
@@ -667,6 +725,14 @@ class CausalEvaluator:
                                    "moderate" if e_lim > self.evalue_moderate_threshold else
                                    "fragile")}
 
+    _ATE_CI_METHOD = (
+        "AIPW Wald interval, ate +/- z * sd(psi_i) / sqrt(n), with the "
+        "nuisance functions fitted on the independent training partition "
+        "(sample splitting); by Neyman orthogonality of the AIPW score, "
+        "first-stage nuisance error enters only at second order. The "
+        "fixed-nuisance percentile bootstrap interval is reported as a "
+        "sensitivity check (ate_ci_lower_boot / ate_ci_upper_boot)")
+
     _BOOTSTRAP_SCOPE = ("units only; fitted predictions and propensity scores "
                         "held fixed, so intervals do not propagate "
                         "training-partition nuisance estimation uncertainty")
@@ -684,7 +750,7 @@ class CausalEvaluator:
     # === PHASE 1 ===========================================================
 
     def evaluation_metrics(self, y_pred_0, y_pred_1, propensity, X, Y, T,
-                           random_state=None, full=False) -> Dict[str, Any]:
+                           random_state=None, full=False, tau_pred=None) -> Dict[str, Any]:
         """
         Filter, ranking and vetting metrics for one candidate model. Exports no
         policy quantity: the ATE, Delta_V and reallocation belong to the policy
@@ -706,7 +772,7 @@ class CausalEvaluator:
         the RATE standard error, within-arm outcome SDs, the diagnostic ATE,
         the predicted-CATE summary, unweighted balance, and the clipped share.
         """
-        p = self._prep(y_pred_0, y_pred_1, propensity, X, Y, T)
+        p = self._prep(y_pred_0, y_pred_1, propensity, X, Y, T, tau_pred)
         boot = self._boot(p, None, random_state)
         Yv, Tv, tau = p["Y"], p["T"], p["tau"]
         m1, m0 = Tv == 1, Tv == 0
@@ -733,6 +799,12 @@ class CausalEvaluator:
 
         sd_Y = float(Yv.std(ddof=1))
         dr = _pv_dr(p["policy"], p["mu0"], p["mu1"], p["g"], Yv, Tv)
+        dr_lo_, dr_hi_ = _ci(boot["dr"], self.bootstrap_ci_alpha)
+        e_pol = np.where(p["policy"] == 1, p["g"], 1 - p["g"])
+        w_pol = (Tv == p["policy"]).astype(float) / e_pol
+        qini = _rate(p["psi_benefit"], p["benefit"], "qini", self.n_bootstrap,
+                     np.random.default_rng(random_state), ci_z=self.ci_z,
+                     alpha=self.rate_significance_alpha)
         dis = abs(dr - v["hajek"]) if np.isfinite(v["hajek"]) else None
         dis_rel = None if (dis is None or sd_Y <= 1e-12) else dis / sd_Y
         ate = self._ate(p, boot)
@@ -748,6 +820,10 @@ class CausalEvaluator:
             "policy_value": v["hajek"],
             "policy_value_ci_lower": v_lo,
             "policy_value_ci_upper": v_hi,
+            "policy_value_se": (float(np.std(boot["pv"], ddof=1))
+                                if len(boot["pv"]) > 1 else None),
+            "policy_value_ess": _ess(w_pol),
+            "policy_value_n_concordant": int((Tv == p["policy"]).sum()),
             "policy_treat_rate": treat_rate,
             "rmse_t0": rmse0, "rmse_t1": rmse1,
             "rmse_ratio_t0": r0, "rmse_ratio_t1": r1,
@@ -757,8 +833,18 @@ class CausalEvaluator:
             "eligible_for_ranking": bool(not degenerate and not poor_fit),
             **rate,
             "balance": self._balance(p, full),
+            "qini_rate": qini["rate"], "qini_rate_p_value": qini["rate_p_value"],
+            # DR tau-risk (influence-function / pseudo-outcome validation,
+            # Schuler et al., 2018): mean squared distance between the AIPW
+            # scores and tau_hat. Lower is better; used only as an
+            # alternative selector in the sensitivity analysis.
+            "tau_risk_dr": float(np.mean((p["psi"] - tau) ** 2)),
             "dr_policy_value": {
                 "dr_policy_value": dr,
+                "dr_policy_value_ci_lower": dr_lo_,
+                "dr_policy_value_ci_upper": dr_hi_,
+                "dr_policy_value_se": (float(np.std(boot["dr"], ddof=1))
+                                       if len(boot["dr"]) > 1 else None),
                 "ipw_dr_disagreement_sd_units": (None if dis_rel is None
                                                  else round(float(dis_rel), 6)),
                 "propensity_misspec_flag": (
@@ -885,11 +971,40 @@ class CausalEvaluator:
                 else "conclusive at the 95% bootstrap level" if overlap is False
                 else "single eligible model")}
 
+    def reference_policies(self, propensity, Y, T, random_state=None):
+        """
+        Constant reference rules on one partition, with percentile bootstrap
+        intervals: treat-all and treat-none by the Hajek IPW estimator, and
+        current practice by the observed mean (the value of the observed
+        assignment), as in Phase 2.
+        """
+        g = np.clip(_1d(propensity), *self.propensity_clip)
+        Yv, Tv = _1d(Y), _1d(T)
+        n = Yv.size
+        rng = np.random.default_rng(random_state)
+        pts = {"treat_all": _pv(np.ones(n), g, Yv, Tv)["hajek"],
+               "treat_none": _pv(np.zeros(n), g, Yv, Tv)["hajek"],
+               "current_practice": float(Yv.mean())}
+        draws = {k: [] for k in pts}
+        for _ in range(self.n_bootstrap):
+            i = rng.integers(0, n, size=n)
+            if not (Tv[i] == 1).any() or not (Tv[i] == 0).any():
+                continue
+            draws["treat_all"].append(_pv(np.ones(n), g[i], Yv[i], Tv[i])["hajek"])
+            draws["treat_none"].append(_pv(np.zeros(n), g[i], Yv[i], Tv[i])["hajek"])
+            draws["current_practice"].append(float(Yv[i].mean()))
+        out = {}
+        for k, v in pts.items():
+            lo, hi = _ci(draws[k], self.bootstrap_ci_alpha)
+            out[k] = {"value": float(v), "ci_lower": lo, "ci_upper": hi}
+        return out
+
     # === PHASE 2 ===========================================================
 
     def policy_metrics(self, y_pred_0, y_pred_1, propensity, X, Y, T,
                        random_state=None, subgroup_quantile=None,
-                       covariate_subgroups=None, full=False) -> Dict[str, Any]:
+                       covariate_subgroups=None, benefit_thresholds=None,
+                       full=False, tau_pred=None) -> Dict[str, Any]:
         """
         Population effect, subgroup effects and policy impact for the selected
         model. The qualifying diagnostics (RATE, balance, DR cross-check,
@@ -906,6 +1021,13 @@ class CausalEvaluator:
             class-level ``DEFAULT_SUBGROUP_QUANTILE``) when omitted.
         covariate_subgroups : dict, optional
             ``{name: boolean mask}``; each yields a ``cate_<name>`` entry.
+        benefit_thresholds : (float, float), optional
+            ``(q_low, q_high)`` cut-offs of the benefit score defining the
+            low/high-benefit subgroups. The paper fixes them on the evaluation
+            partition (quantiles of M*'s benefit score on D_ev), so that
+            subgroup membership is not chosen on the data that estimate the
+            subgroup effects. When omitted they are the quantiles of the
+            benefit score on the data passed here.
 
         Returns
         -------
@@ -936,13 +1058,18 @@ class CausalEvaluator:
             subgroup_quantile = self.subgroup_quantile
         if not (0 < subgroup_quantile < 0.5):
             raise ValueError("subgroup_quantile must lie in (0, 0.5)")
-        p = self._prep(y_pred_0, y_pred_1, propensity, X, Y, T)
+        p = self._prep(y_pred_0, y_pred_1, propensity, X, Y, T, tau_pred)
         tau, psi, benefit = p["tau"], p["psi"], p["benefit"]
 
         # Tails of the benefit score, so "high" is always the group predicted
         # to gain most from treatment regardless of the outcome's direction.
-        q_hi = float(np.quantile(benefit, 1 - subgroup_quantile))
-        q_lo = float(np.quantile(benefit, subgroup_quantile))
+        if benefit_thresholds is None:
+            q_hi = float(np.quantile(benefit, 1 - subgroup_quantile))
+            q_lo = float(np.quantile(benefit, subgroup_quantile))
+        else:
+            q_lo, q_hi = (float(v) for v in benefit_thresholds)
+            if q_lo > q_hi:
+                raise ValueError("benefit_thresholds must be (q_low, q_high)")
         masks = {"high": benefit > q_hi, "low": benefit < q_lo}
         for name, m in (covariate_subgroups or {}).items():
             a = np.asarray(m)
@@ -972,6 +1099,13 @@ class CausalEvaluator:
             "ate": ate["ate"], "ate_ci_lower": ate["ate_ci_lower"],
             "ate_ci_upper": ate["ate_ci_upper"],
             "ate_significant": ate["ate_significant"],
+            "ate_ci_method": self._ATE_CI_METHOD,
+            # Sensitivity only: percentile bootstrap of the same AIPW scores
+            # with the nuisances held fixed (first-order equivalent to the
+            # Wald interval above; it does not re-estimate the nuisances).
+            "ate_ci_lower_boot": ate["ate_ci_lower_boot"],
+            "ate_ci_upper_boot": ate["ate_ci_upper_boot"],
+            "ate_significant_boot": ate["ate_significant_boot"],
             "baseline_outcome_control": ate["baseline_outcome_control"],
             "relative_change_vs_control": ate["relative_change_vs_control"],
             "subgroup_quantile": float(subgroup_quantile),
@@ -1030,6 +1164,51 @@ class CausalEvaluator:
         overlap = self._overlap(p)
         max_smd = balance["max_smd_weighted"]
 
+        # Weight diagnostics (ATE weights by arm; policy weights).
+        g, Tv, pol = p["g"], p["T"], p["policy"]
+        w_ate = np.where(Tv == 1, 1 / g, 1 / (1 - g))
+        e_pol = np.where(pol == 1, g, 1 - g)
+        conc = Tv == pol
+        def _wsum(w):
+            return {"n": int(w.size), "ess": _ess(w), "min": float(w.min()),
+                    "median": float(np.median(w)), "max": float(w.max())}
+        weights = {"ate_weights_treated": _wsum(w_ate[Tv == 1]),
+                   "ate_weights_control": _wsum(w_ate[Tv == 0]),
+                   "policy_weights_concordant": _wsum(1 / e_pol[conc]),
+                   "n_concordant": int(conc.sum()),
+                   "n_discordant": int((~conc).sum())}
+
+        # Paired contrasts of the induced rule with the constant rules.
+        pv_all = _pv(np.ones_like(pol), g, p["Y"], Tv)["hajek"]
+        pv_none = _pv(np.zeros_like(pol), g, p["Y"], Tv)["hajek"]
+        da = np.asarray(boot["pv"]) - np.asarray(boot["pv_all"])
+        dn = np.asarray(boot["pv"]) - np.asarray(boot["pv_none"])
+        contrasts = {}
+        for key, pt, dr_ in (("treat_all", v["hajek"] - pv_all, da),
+                             ("treat_none", v["hajek"] - pv_none, dn)):
+            lo, hi = _ci(dr_, self.bootstrap_ci_alpha)
+            contrasts[key] = {"difference": float(pt), "ci_lower": lo, "ci_upper": hi,
+                              "significant": (None if lo is None else bool(lo * hi > 0))}
+        contrasts["current_practice"] = {"difference": float(delta_v),
+                                         "ci_lower": dv_lo, "ci_upper": dv_hi,
+                                         "significant": sig}
+
+        # Calibration of the benefit ranking: BLP test and TOC at the
+        # subgroup quantile (the RATE matching the subgroup definition).
+        rng_q = np.random.default_rng(random_state)
+        toc_q = _toc_at(p["psi_benefit"], benefit, subgroup_quantile, rng_q)
+        half = max(p["n"] // 2, 2)
+        toc_draws = []
+        for _ in range(self.n_bootstrap):
+            i = rng_q.choice(p["n"], size=half, replace=False)
+            toc_draws.append(_toc_at(p["psi_benefit"][i], benefit[i],
+                                     subgroup_quantile, rng_q))
+        toc_sd = float(np.std(toc_draws, ddof=1)) if len(toc_draws) > 1 else None
+        toc_entry = {"u": float(subgroup_quantile), "toc": toc_q, "se": toc_sd,
+                     "ci_lower": None if toc_sd is None else toc_q - self.ci_z * toc_sd,
+                     "ci_upper": None if toc_sd is None else toc_q + self.ci_z * toc_sd}
+        blp = _blp(p["psi"], tau)
+
         gate_components = {
             "ate_ci_excludes_zero": bool(ate["ate_significant"]),
             "policy_value_signs_agree":  not sign_disagreement,
@@ -1073,6 +1252,15 @@ class CausalEvaluator:
             **overlap,
             "actionability_gate": int(all(gate_components.values())),
             "actionability_gate_components": gate_components,
+            "value_flag": int(bool(sig) and direction == "beneficial"),
+            "value_flag_rule": ("V = 1 when Delta_V favours the induced rule "
+                                "(delta_v_direction = beneficial) with a "
+                                "bootstrap interval excluding zero"),
+            # Pre-specified sensitivity: the same gate with the ATE criterion
+            # read from the bootstrap interval instead of the Wald interval.
+            "actionability_gate_bootstrap_ate_ci": int(all(
+                {**gate_components,
+                 "ate_ci_excludes_zero": bool(ate["ate_significant_boot"])}.values())),
             "actionability_gate_rule": (
                 "alpha = 1 requires ALL of: the ATE confidence interval "
                 "excluding zero; agreeing signs of the IPW and DR policy "
@@ -1082,6 +1270,33 @@ class CausalEvaluator:
                 "a conservative evidence gate, not a test of causal truth: "
                 "alpha = 1 permits cautious policy translation and does not "
                 "establish prospective benefit.")})
+
+        # Diagnostics for the paper and the sensitivity analyses. They are not
+        # read by the interpretive layer (see main.PROMPT_EXCLUDE_POLICY).
+        z_levels = {"0.90": 1.6449, "0.95": 1.96, "0.99": 2.5758}
+        ate_se_ = ate["ate_se"]
+        def _gate(**over):
+            c = dict(gate_components); c.update(over); return int(all(c.values()))
+        out.update({
+            "weights": weights,
+            "contrasts_vs_reference_rules": contrasts,
+            "toc_at_subgroup_quantile": toc_entry,
+            "blp_calibration": blp,
+            "gate_threshold_sensitivity": {
+                "ate_ci_level": {lv: _gate(ate_ci_excludes_zero=bool(
+                    (ate["ate"] - z * ate_se_) * (ate["ate"] + z * ate_se_) > 0))
+                    for lv, z in z_levels.items()},
+                "dr_discrepancy_threshold": {str(t): _gate(
+                    dr_discrepancy_within_threshold=bool(dis_rel is not None and dis_rel <= t))
+                    for t in (0.05, 0.10, 0.15, 0.20)},
+                "balance_threshold": {str(t): _gate(
+                    balance_within_threshold=bool(max_smd is not None and max_smd <= t))
+                    for t in (0.10, 0.15, 0.20, 0.25, 0.30)},
+                "overlap_share_threshold": {str(t): _gate(
+                    overlap_ok=bool(overlap["share_outside_overlap"] <= t))
+                    for t in (0.005, 0.01, 0.05, 0.10)},
+            },
+        })
 
         if full:
             v_lo, v_hi = _ci(boot["pv"], self.bootstrap_ci_alpha)

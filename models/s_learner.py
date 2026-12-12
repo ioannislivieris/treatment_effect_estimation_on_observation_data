@@ -32,12 +32,15 @@ class S_Learner:
         self.model = base_learner
 
         # Initialize propensity score model (defaults to a balanced random forest)
-        self.propensity_model = propensity_model or RandomForestClassifier(
-            n_estimators=100,
-            max_depth=3,
-            class_weight='balanced',
-            n_jobs=-1,
-            random_state=42,
+        self.propensity_model = (
+            propensity_model if propensity_model is not None
+            else RandomForestClassifier(
+                n_estimators=100,
+                max_depth=3,
+                class_weight='balanced',
+                n_jobs=-1,
+                random_state=42,
+            )
         )
 
     def fit(self, X:np.ndarray=None, T:np.ndarray=None, Y:np.ndarray=None):

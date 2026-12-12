@@ -1,9 +1,7 @@
 import os
-from tabnanny import verbose
 import time
 import numpy as np
 import warnings
-from sklearn.ensemble import RandomForestClassifier
 
 # Suppress warnings for cleaner output
 warnings.filterwarnings("ignore")

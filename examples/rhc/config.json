@@ -21,19 +21,22 @@
   "actionable": true,
 
   "split": {"eval_size": 0.2, "policy_size": 0.2, "seed": 1983, "stratify": "outcome"},
-  "n_bootstrap": 100,
+  "n_bootstrap": 1000,
 
+  "propensity_tuning": {"max_depth": [3, 4, 5, 6, 8], "target_smd": 0.10, "cv": 5},
+
+  "_models_comment": "Hyperparameters are set in main.py (MODEL_PARAMS['rhc']).",
   "models": {
     "S-LR": {},
     "T-LR": {},
-    "R-Forest": {"n_estimators": 150, "max_depth": 6, "min_samples_split": 4, "random_state": 42},
-    "S-kNN": {"n_neighbors": 7, "metric": "l2"},
-    "S-GBM": {"n_estimators": 200, "max_depth": 5, "learning_rate": 0.05, "random_state": 42},
-    "Dragonnet": {},
-    "C-XGBoost (treg)": {"n_estimators": 150, "max_depth": 5, "min_child_weight": 1,
-                         "max_leaves": 4, "learning_rate": 0.05, "reg_alpha": 3.0,
-                         "tree_method": "hist", "epsilon": 0.001},
-    "C-XGBoost": {"n_estimators": 200, "max_depth": 4, "min_child_weight": 2,
-                  "max_leaves": 4, "learning_rate": 0.1, "tree_method": "hist"}
+    "R-Forest": {},
+    "S-kNN": {},
+    "S-GBM": {},
+    "Dragonnet": {"enabled": false,
+                  "_comment": "Disabled because training is very slow (two Keras phases, up to 400 epochs) and needs TensorFlow. Set enabled to true to include it."},
+    "C-XGBoost (treg)": {},
+    "C-XGBoost": {},
+    "Causal Forest": {},
+    "DR-Learner": {}
   }
 }
