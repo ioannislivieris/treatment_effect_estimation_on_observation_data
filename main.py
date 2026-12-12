@@ -58,7 +58,7 @@ from models.cxgboost_treg import CXGBoostTreg
 from models.dr_learner import DR_Learner
 from models.s_learner import S_Learner
 from models.t_learner import T_Learner
-from utils.evaluator import CausalEvaluator, _ci, _pv, smd
+from utils.evaluator import CausalEvaluator, _ci, _pv, _pv_dr, _smd
 from utils.prompts import build_evaluation_prompt, build_policy_prompt
 from utils.report_checks import audit as audit_report, passes as report_passes
 
