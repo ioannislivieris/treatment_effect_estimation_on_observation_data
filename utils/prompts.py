@@ -606,6 +606,12 @@ MANDATORY:
   explained in Section 1, not here.
 - If RULE H merged gate (4), state the reallocation inside this same bullet in
   plain operational language, with no rate and no figure.
+- If rate_significant = false and no subgroup qualifies under RULE C, the
+  model has not been shown to identify who benefits more, so the
+  population-level bullet must not ask anyone to follow the model's
+  individual-level pattern, suggestions or selection of units. Describe it as
+  a broad, population-wide change in who is treated, and say plainly that the
+  model does not reliably tell apart who would benefit more.
 - Subgroup bullets are issued only for a subgroup qualifying under RULE C, and
   rest on its supplied magnitude_class, never on statistical significance
   alone. If neither subgroup qualifies, issue the single validation/monitoring

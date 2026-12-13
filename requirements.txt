@@ -6,8 +6,8 @@ xgboost>=1.7
 econml>=0.15        # Causal Forest (CausalForestDML), DR-Learner (DRLearner)
 matplotlib>=3.5
 
-# # Dragonnet only (skip with: python main.py --skip-dragonnet)
-# tensorflow>=2.10
+# Dragonnet only (skip with: python main.py --skip-dragonnet)
+tensorflow>=2.10
 
 # LLM interpretive layer only (python main.py --llm openai|anthropic)
 openai>=1.0

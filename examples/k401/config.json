@@ -27,7 +27,6 @@
     "C-XGBoost (treg)": {},
     "Causal Forest": {},
     "DR-Learner": {},
-    "Dragonnet": {"enabled": false,
-                  "_comment": "Disabled because training is very slow (two Keras phases, up to 400 epochs) and needs TensorFlow. Set enabled to true to include it."}
+    "Dragonnet": {"_comment": "Slow (two Keras phases) and needs TensorFlow. Set \"enabled\": false to skip it."}
   }
 }

@@ -1241,6 +1241,10 @@ class CausalEvaluator:
             "delta_v_ci_lower": dv_lo, "delta_v_ci_upper": dv_hi,
             "delta_v_significant": sig, "delta_v_direction": direction,
             "delta_v_ipw": dv_ipw, "delta_v_dr": dv_dr,
+            # Percentile CI of the DR contrast, from the same bootstrap draws
+            # (no additional random numbers are consumed).
+            "delta_v_dr_ci_lower": _ci(boot["dv_dr"], self.bootstrap_ci_alpha)[0],
+            "delta_v_dr_ci_upper": _ci(boot["dv_dr"], self.bootstrap_ci_alpha)[1],
             "estimator_sign_disagreement": sign_disagreement,
             "delta_v_estimator_sensitive": estimator_sensitive,
             "delta_v_supports_direction": not estimator_sensitive,

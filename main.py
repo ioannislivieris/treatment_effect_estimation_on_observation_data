@@ -99,15 +99,20 @@ MODEL_PARAMS = {
         'T-LR': {},
         'R-Forest': {'n_estimators': 150, 'max_depth': 6, 'min_samples_split': 4,
                      'random_state': 42},
-        'S-GBM': {'n_estimators': 200, 'max_depth': 5, 'learning_rate': 0.05,
+        # S-GBM, C-XGBoost, C-XGBoost (treg), Causal Forest and DR-Learner:
+        # grid search with inner 5-fold CV on D_tr, objective = inner-fold IPW
+        # policy value (experiments/tuning/tune_k401.py).
+        'S-GBM': {'n_estimators': 100, 'max_depth': 5, 'learning_rate': 0.1,
                   'random_state': 42},
-        'C-XGBoost': {'n_estimators': 200, 'max_depth': 4, 'min_child_weight': 2,
-                      'max_leaves': 4, 'learning_rate': 0.1, 'tree_method': 'hist'},
-        'C-XGBoost (treg)': {'n_estimators': 150, 'max_depth': 5, 'min_child_weight': 1,
-                             'max_leaves': 4, 'learning_rate': 0.05, 'reg_alpha': 3.0,
+        'C-XGBoost': {'n_estimators': 200, 'max_depth': 3, 'min_child_weight': 2,
+                      'max_leaves': 8, 'learning_rate': 0.05, 'tree_method': 'hist'},
+        'C-XGBoost (treg)': {'n_estimators': 100, 'max_depth': 3, 'min_child_weight': 1,
+                             'max_leaves': 8, 'learning_rate': 0.05, 'reg_alpha': 1.0,
                              'tree_method': 'hist', 'epsilon': 0.001},
-        'Causal Forest': {'random_state': 42},
-        'DR-Learner': {'random_state': 42},
+        'Causal Forest': {'n_estimators': 100, 'min_samples_leaf': 20, 'max_depth': 10,
+                          'random_state': 42},
+        'DR-Learner': {'model_regression': 'gbf', 'min_propensity': 0.01,
+                       'random_state': 42},
         'Dragonnet': {},
     },
     # Use case 2: right heart catheterization and 30-day mortality
@@ -751,7 +756,8 @@ PROMPT_EXCLUDE_EVAL = ("qini_rate", "qini_rate_p_value", "tau_risk_dr",
 PROMPT_EXCLUDE_POLICY = ("weights", "contrasts_vs_reference_rules",
                          "toc_at_subgroup_quantile", "blp_calibration",
                          "gate_threshold_sensitivity", "crossfit_sensitivity",
-                         "entropy_balancing_sensitivity")
+                         "entropy_balancing_sensitivity",
+                         "delta_v_dr_ci_lower", "delta_v_dr_ci_upper")
 
 
 def entropy_balance_propensity(X, T):
@@ -1173,7 +1179,9 @@ def run_pipeline(cfg, df=None, output_dir=None, skip_dragonnet=False,
             "actionability_gate_components", "value_flag")}
     results["entropy_balancing_sensitivity"].update({
         "max_smd_weighted": eb["balance"]["max_smd_weighted"],
-        "ipw_dr_disagreement_sd_units": eb.get("ipw_dr_disagreement_sd_units")})
+        "ipw_dr_disagreement_sd_units": eb.get("ipw_dr_disagreement_sd_units"),
+        # ESS and maximum of the entropy-balancing ATE weights, by arm
+        "weights": eb.get("weights")})
     bal_tab = love_plot(policyX_named, policyT, g_po, evaluator.propensity_clip,
                         os.path.join(plots_dir, "love_plot.png"))
     bal_tab.to_csv(os.path.join(output_dir, "balance_policy_split.csv"), index=False)
