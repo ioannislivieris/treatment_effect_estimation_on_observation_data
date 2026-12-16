@@ -22,6 +22,7 @@
     "S-LR": {},
     "T-LR": {},
     "R-Forest": {},
+    "S-kNN": {},
     "S-GBM": {},
     "C-XGBoost": {},
     "C-XGBoost (treg)": {},

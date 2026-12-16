@@ -99,9 +99,10 @@ MODEL_PARAMS = {
         'T-LR': {},
         'R-Forest': {'n_estimators': 150, 'max_depth': 6, 'min_samples_split': 4,
                      'random_state': 42},
-        # S-GBM, C-XGBoost, C-XGBoost (treg), Causal Forest and DR-Learner:
+        # S-kNN, S-GBM, C-XGBoost, C-XGBoost (treg), Causal Forest, DR-Learner:
         # grid search with inner 5-fold CV on D_tr, objective = inner-fold IPW
         # policy value (experiments/tuning/tune_k401.py).
+        'S-kNN': {'n_neighbors': 30, 'metric': 'l1'},
         'S-GBM': {'n_estimators': 100, 'max_depth': 5, 'learning_rate': 0.1,
                   'random_state': 42},
         'C-XGBoost': {'n_estimators': 200, 'max_depth': 3, 'min_child_weight': 2,
