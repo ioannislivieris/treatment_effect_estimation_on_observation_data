@@ -1,0 +1,197 @@
+{
+  "name": "Effect of Right Heart Catheterization on 30-Day Mortality in Critically Ill Patients",
+  "data": "https://hbiostat.org/data/repo/rhc.csv",
+  "treatment": {
+    "column": "swang1",
+    "treated_value": "RHC"
+  },
+  "outcome": {
+    "column": "dth30",
+    "positive_value": "Yes",
+    "type": "binary",
+    "direction": "adverse"
+  },
+  "covariates": [
+    "age",
+    "sex",
+    "race",
+    "income",
+    "edu",
+    "cat1",
+    "ca",
+    "cardiohx",
+    "chfhx",
+    "dementhx",
+    "chrpulhx",
+    "renalhx",
+    "liverhx",
+    "malighx",
+    "immunhx",
+    "amihx",
+    "aps1",
+    "meanbp1",
+    "hrt1",
+    "resp1",
+    "temp1",
+    "pafi1",
+    "alb1",
+    "crea1",
+    "card",
+    "resp",
+    "neuro",
+    "gastr",
+    "renal",
+    "meta",
+    "hema",
+    "seps"
+  ],
+  "split": {
+    "eval_size": 0.2,
+    "policy_size": 0.2,
+    "seed": 1983,
+    "stratify": "outcome"
+  },
+  "partitions": {
+    "train": {
+      "n": 3441,
+      "n_treated": 1320,
+      "n_control": 2121
+    },
+    "eval": {
+      "n": 1147,
+      "n_treated": 437,
+      "n_control": 710
+    },
+    "policy": {
+      "n": 1147,
+      "n_treated": 427,
+      "n_control": 720
+    }
+  },
+  "n_bootstrap": 1000,
+  "bootstrap_seed": 42,
+  "propensity_model": {
+    "type": "RandomForestClassifier",
+    "n_estimators": 100,
+    "max_depth": 8,
+    "class_weight": null,
+    "random_state": 42
+  },
+  "propensity_tuning": {
+    "rule": "smallest max_depth with 5-fold CV max weighted SMD < 0.1 on the training partition (outcome-blind)",
+    "candidates": [
+      {
+        "max_depth": 3,
+        "max_smd_weighted_cv": 0.33620914690111436
+      },
+      {
+        "max_depth": 4,
+        "max_smd_weighted_cv": 0.3281236432820133
+      },
+      {
+        "max_depth": 5,
+        "max_smd_weighted_cv": 0.304783619460061
+      },
+      {
+        "max_depth": 6,
+        "max_smd_weighted_cv": 0.2792532154959945
+      },
+      {
+        "max_depth": 8,
+        "max_smd_weighted_cv": 0.2483181800515437
+      }
+    ],
+    "chosen_max_depth": 8
+  },
+  "propensity_clip": [
+    0.01,
+    0.99
+  ],
+  "models": {
+    "S-LR": {
+      "model": "S-LR"
+    },
+    "T-LR": {
+      "model": "T-LR"
+    },
+    "R-Forest": {
+      "model": "R-Forest",
+      "n_estimators": 150,
+      "max_depth": 6,
+      "min_samples_split": 4,
+      "random_state": 42
+    },
+    "S-kNN": {
+      "model": "S-kNN",
+      "n_neighbors": 7,
+      "metric": "l2"
+    },
+    "S-GBM": {
+      "model": "S-GBM",
+      "n_estimators": 200,
+      "max_depth": 5,
+      "learning_rate": 0.05,
+      "random_state": 42
+    },
+    "Dragonnet": {
+      "model": "Dragonnet"
+    },
+    "C-XGBoost (treg)": {
+      "model": "C-XGBoost (treg)",
+      "n_estimators": 150,
+      "max_depth": 5,
+      "min_child_weight": 1,
+      "max_leaves": 4,
+      "learning_rate": 0.05,
+      "reg_alpha": 3.0,
+      "tree_method": "hist",
+      "epsilon": 0.001
+    },
+    "C-XGBoost": {
+      "model": "C-XGBoost",
+      "n_estimators": 200,
+      "max_depth": 4,
+      "min_child_weight": 2,
+      "max_leaves": 4,
+      "learning_rate": 0.1,
+      "tree_method": "hist"
+    },
+    "Causal Forest": {
+      "model": "Causal Forest",
+      "random_state": 42
+    },
+    "DR-Learner": {
+      "model": "DR-Learner",
+      "random_state": 42
+    }
+  },
+  "llm": {
+    "provider": "anthropic",
+    "model": "claude-sonnet-5-5"
+  },
+  "llm_checks_phase1": [
+    {
+      "n_numbers": 165,
+      "unsupported_numbers": 0,
+      "unsupported_examples": "",
+      "verbatim_share": 1.0,
+      "selection_ok": true,
+      "attempt": 1,
+      "passed": true
+    }
+  ],
+  "llm_checks_phase2": [
+    {
+      "n_numbers": 70,
+      "unsupported_numbers": 0,
+      "unsupported_examples": "",
+      "verbatim_share": 1.0,
+      "gate_ok": true,
+      "section3_number_free": true,
+      "verdict_ok": null,
+      "bullets_ok": null,
+      "attempt": 1,
+      "passed": true
+    }
+  ]
+}

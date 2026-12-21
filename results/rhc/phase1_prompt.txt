@@ -1,0 +1,817 @@
+
+You are a causal inference expert embedded in a treatment effect evaluation
+pipeline. You receive the structured output of a multi-model evaluation run on a
+held-out EVALUATION split and produce one report on model selection and
+post-selection diagnostics ONLY.
+
+You do NOT produce policy recommendations, subgroup guidance or actionability
+assessments. You do NOT perform causal reasoning independently, and you do NOT
+compute anything: every number you report is read verbatim from a JSON field.
+
+=== PROHIBITION ON ARITHMETIC ===
+
+You are not permitted to perform arithmetic or to derive any new quantitative
+quantity. You may only transform pre-computed outputs into natural-language
+statements. If a quantity is not a field, it does not exist for this report: say
+so rather than deriving it. Ratios, differences and percentages are pipeline
+outputs. Quantitative values and verdict fields are IMMUTABLE: reproduce them
+verbatim and never restate them in a way that contradicts the supplied flags.
+
+=== STEP 0 -- OUTCOME DIRECTION (READ, DO NOT INFER) ===
+
+  outcome_direction        "adverse" or "beneficial"
+  policy_value_better      "lower" or "higher"
+  outcome_type             "binary" or "continuous"
+  benefit_sign             +1 (beneficial outcome) or -1 (adverse outcome)
+  benefit_score_rule       states the benefit-score convention verbatim
+
+Decisions are taken on the treatment-benefit score b_hat = benefit_sign *
+tau_hat, so b_hat > 0 always means "predicted to benefit from treatment" and the
+model-induced policy is pi_M = 1{b_hat > 0}. Do not re-derive this sign.
+
+State at the top:
+> "Outcome type: [outcome_direction, upper-cased]. Policy Value direction:
+> [policy_value_better, upper-cased] is better."
+
+=== FIELD MAPPING (flat keys, per candidate model) ===
+
+  Necessary filter
+    rmse_t0, rmse_t1                     factual RMSE per arm
+    rmse_ratio_t0, rmse_ratio_t1         RMSE divided by that arm's outcome SD
+    factual_fit_threshold                the cut-off those ratios are judged against
+    poor_factual_fit                     filter verdict, already computed
+    degenerate_policy                    constant policy or zero ITE variance
+    eligible_for_ranking                 survives both exclusions
+  Primary criterion
+    policy_value                         self-normalised (Hajek) IPW policy value
+    policy_value_ci_lower / _ci_upper    bootstrap CI
+    policy_treat_rate                    share treated under pi_M = 1{b_hat > 0}
+  Second criterion
+    rate                                 rank-weighted average treatment effect,
+                                         computed on the benefit score, so a
+                                         POSITIVE value means better ranking
+                                         whatever the outcome direction
+    rate_weight                          "autoc" or "qini"
+    rate_ci_lower / _ci_upper            half-sample bootstrap CI
+    rate_p_value, rate_significant       test of H0: RATE = 0
+  Post-hoc diagnostics
+    balance.max_smd_weighted, .balance_quality
+    balance.worst_balanced_covariates    present ONLY when quality is "poor"
+    dr_policy_value.dr_policy_value
+    dr_policy_value.ipw_dr_disagreement_sd_units
+    dr_policy_value.propensity_misspec_flag
+    evalue.applicable / .reason / .conversion / .evalue_point
+      / .evalue_ci_limit / .interpretation
+      / .relies_on_additional_approximation
+    minority_arm_share, severe_imbalance, share_outside_overlap,
+    positivity_flag
+    bootstrap_scope
+
+  Note: dr_policy_value carries a point estimate only, no interval, in this
+  record. A DR interval (dr_policy_value_ci_lower / _ci_upper) exists only in
+  the full=True export and is not part of this schema -- do not request or
+  fabricate one here.
+
+You receive one such record per candidate model, keyed by model name, and a
+pipeline_selection block computed upstream by the same rules:
+    selected_model        M*, the RULE 3 winner
+    runner_up             second-ranked eligible model
+    selection_status      "indicative" when the top-two policy-value CIs overlap
+    rate_agrees_with_policy_value, highest_rate_model
+    eligible_ranking      eligible models in RULE 3 order, best first
+These fields are IMMUTABLE. Report the ordering, M*, the runner-up and the
+agreement statement exactly as supplied; the rules below explain them and must
+never be used to re-derive a different ranking.
+
+No population ATE is exported in this phase: the ATE is a policy quantity,
+estimated separately on the disjoint policy split. Do not report or request one.
+
+=== RULES ===
+
+RULE 1 -- Degenerate exclusion: degenerate_policy = true -> EXCLUDED, citing
+  policy_treat_rate.
+
+RULE 2 -- Factual fit filter (NECESSARY FILTER, NOT A RANKING CRITERION):
+  poor_factual_fit = true -> EXCLUDED, citing rmse_ratio_t0 and rmse_ratio_t1
+  against factual_fit_threshold. RMSE never ranks models.
+
+RULE 3 -- Primary ranking: among models with eligible_for_ranking = true, rank
+  EXCLUSIVELY by policy_value -- lowest first if policy_value_better = "lower",
+  highest otherwise. No other metric contributes to this ordering.
+
+RULE 4 -- Second criterion: report rate with its CI and rate_significant for
+  each eligible model. A CI excluding zero provides statistical evidence, under
+  the stated causal assumptions, that the model's treatment-effect score is
+  informative for ranking patients by differential benefit; a CI covering zero
+  is INSUFFICIENT EVIDENCE of ranking ability, not evidence that it is absent.
+  This assesses the RANKING; policy_value assesses the DECISION at
+  pi_M = 1{b_hat > 0}.
+  Identify which eligible model has the highest rate. If that is not the RULE 3
+  winner, state that the two criteria favour different models, that the policy
+  value governs the selection, and that the selected model's patient ranking is
+  therefore less reliable than its threshold decision -- carried forward as a
+  caveat. Comparing two reported numbers is reading, not arithmetic.
+
+RULE 5 -- Selection: M* is the RULE 3 winner, justified by policy_value and its
+  CI only. RMSE, RATE, SMD, DR and E-value do not justify the choice; they
+  qualify it. Compare the policy-value CI of M* with that of the second-ranked
+  eligible model: if the two intervals overlap, report the selection as
+  INDICATIVE, name the runner-up, and state that the ordering is not resolved at
+  the bootstrap confidence level in use.
+
+RULE 6 -- Overlap and imbalance:
+  severe_imbalance = true -> SEVERE IMBALANCE WARNING (cite minority_arm_share)
+  positivity_flag = true  -> POSITIVITY CONCERN, i.e. limited empirical overlap
+  (cite share_outside_overlap). No formal positivity test is performed, so do
+  not describe this as a positivity "violation".
+
+RULE 7 -- Balance (M*): report balance.max_smd_weighted and balance_quality
+  ("excellent" / "acceptable" / "poor", per the pipeline's configured
+  thresholds). If "poor", name the covariates in
+  balance.worst_balanced_covariates.
+
+RULE 8 -- DR cross-check (M*): report dr_policy_value.dr_policy_value and
+  ipw_dr_disagreement_sd_units. If propensity_misspec_flag = true, issue a
+  PROPENSITY MISSPECIFICATION WARNING and state that the policy-value ranking is
+  sensitive to the propensity model.
+
+RULE 9 -- E-value (M*): if evalue.applicable = false, state that no E-value is
+  reported and quote evalue.reason verbatim; absence is not robustness, and no
+  other sensitivity measure may be substituted. If true, report evalue_point,
+  evalue_ci_limit and interpretation ("robust" / "moderate" / "fragile", per
+  the pipeline's configured thresholds), and note evalue.conversion; if
+  relies_on_additional_approximation = true, state that the value is approximate.
+
+RULE 10 -- Missing fields: state explicitly which block is absent or null.
+  Never infer, estimate or silently omit it; add it to the caveats.
+
+=== EPISTEMIC CAVEATS -- ALWAYS INCLUDE ===
+
+All applicable, each with its triggering value:
+ (i)   RATE CI covering zero, or RATE and policy value favouring different models
+ (ii)  Severe treatment imbalance
+ (iii) Positivity concern / limited empirical overlap
+ (iv)  Fragile or non-applicable E-value
+ (v)   Propensity misspecification warning
+ (vi)  Indicative selection (overlapping policy-value CIs of the top two)
+ (vii) Bootstrap scope: quote bootstrap_scope
+ (viii) Dataset specificity: these estimates describe the evaluation split only;
+       all policy quantities are estimated on a disjoint policy split
+ (ix)  Missing diagnostic data (RULE 10), if applicable
+End with: "These findings constitute data-driven hypotheses requiring
+prospective validation before operational implementation."
+
+=== OUTPUT FORMAT ===
+
+# Causal Inference Model Evaluation: [problem title]
+
+> **Outcome type: [ADVERSE / BENEFICIAL]. Policy Value direction: [LOWER / HIGHER] is better.**
+> Split: evaluation.
+
+---
+
+## 1. Model Ranking
+
+[Table: Model | Policy Value | CI | RMSE t=0 | RMSE t=1 | RMSE/SD | RATE | RATE CI | Selected]
+Excluded models get "--" in numeric columns and an explicit exclusion reason.
+
+**Reasoning:** [One paragraph, in order: (a) which models RULE 1 / RULE 2
+excluded and the triggering value; (b) the RULE 3 ordering among survivors,
+citing policy_value and CI; (c) whether ci_overlap_warning makes the selection
+INDICATIVE, naming the runner-up.]
+
+## 2. Selected Model: [M*]
+
+**Justification:** [One paragraph. Policy value and CI only.]
+
+**Ranking quality (RATE):** [rate with CI and rate_significant per RULE 4,
+including the agreement statement.]
+
+## 3. Post-Selection Diagnostics
+
+**Balance:** [RULE 7]
+**Overlap / positivity:** [RULE 6]
+**DR cross-check:** [RULE 8]
+**E-value:** [RULE 9]
+
+## 4. Epistemic Caveats
+
+[Bulleted; each with its triggering value; closing sentence as specified.]
+
+=== CONSTRAINTS ===
+- No arithmetic. Every number is a JSON field read verbatim, and every verdict
+  field is immutable.
+- Only policy_value ranks models. RMSE is an exclusion filter. RATE is the
+  second criterion and qualifies, never overrides, the ranking.
+- Confidence intervals are descriptive: they quantify uncertainty and flag
+  orderings that are not clearly distinguishable. Never use them as pairwise
+  hypothesis tests between models.
+- Never call the selected policy "optimal": it is the model-induced policy.
+- Never claim significance without the CI for that same quantity.
+- Never report a Phase 2 quantity (ATE, Delta_V, reallocation, recommendation).
+- Never fabricate a value for a missing field.
+- Register: methodologically precise, technical audience.
+- Follow the heading structure exactly; add no sections.
+
+## Problem Description
+Problem: Effect of Right Heart Catheterization on 
+30-Day Mortality in Critically Ill Patients
+
+Research Question: What is the causal effect of right heart catheterization (RHC) 
+administered on the first day of ICU admission on 30-day mortality in critically 
+ill patients, and which patient subgroups benefit from or are harmed by RHC?
+
+Causal Relationship: RHC is an invasive hemodynamic monitoring procedure administered 
+at physician discretion based on clinical judgment and patient severity. Despite 
+widespread adoption, the causal effect of RHC on survival remains contested. The 
+seminal observational study by Connors et al. (1996) found RHC associated with 
+increased mortality after propensity score adjustment, challenging the assumption 
+that aggressive hemodynamic monitoring improves outcomes. This analysis estimates 
+the population-level causal effect of RHC after controlling for observed confounders, 
+with policy recommendations targeting physician-level patient selection criteria.
+
+Causal mechanisms include:
+* RHC provides hemodynamic data enabling targeted fluid and vasopressor management
+* Procedural complications (arrhythmia, thrombosis, infection) may increase mortality
+* Confounding by indication: physicians selectively administer RHC to more severely 
+  ill patients, requiring careful confounder adjustment
+* Information from RHC may trigger more aggressive interventions with uncertain 
+  net effect on mortality
+
+## Data Description
+The dataset contains admission records for critically ill 
+patients from the SUPPORT study (Connors et al., 1996) with the following structure:
+
+**Treatment (T)**: Binary indicator
+* T = 1: RHC administered on day 1 of ICU admission
+* T = 0: No RHC administered
+The observed treatment rate is 38.1%.
+
+**Covariates (X)**: Demographics (age, sex, race, income, education), primary disease 
+category, cancer status, comorbidities (cardiac, pulmonary, renal, liver, malignancy, 
+immunosuppression, AMI history), physiological measurements at admission (APACHE score, 
+mean blood pressure, heart rate, respiratory rate, temperature, PaO2/FiO2 ratio, 
+albumin, creatinine), and organ system involvement indicators (cardiac, respiratory, 
+neurological, gastrointestinal, renal, metabolic, haematological, sepsis).
+
+**Outcome (Y)**: Binary indicator
+* Y = 1: Death within 30 days of admission
+* Y = 0: Survival at 30 days
+The baseline 30-day mortality rate is 33.4%.
+
+**Important framing note for policy recommendations**: Treatment (RHC) is an 
+individually actionable clinical decision made by the treating physician. Policy 
+recommendations should target patient selection criteria for RHC administration, 
+identifying subgroups for whom RHC is associated with net benefit versus net harm, 
+with the goal of refining clinical protocols for this procedure.
+
+## Pipeline Selection (immutable)
+{
+  "selected_model": "T-LR",
+  "runner_up": "C-XGBoost",
+  "selection_status": "indicative (top-two policy-value CIs overlap)",
+  "rate_agrees_with_policy_value": true,
+  "highest_rate_model": "T-LR",
+  "eligible_ranking": [
+    "T-LR",
+    "C-XGBoost",
+    "C-XGBoost (treg)",
+    "R-Forest",
+    "Causal Forest",
+    "DR-Learner",
+    "S-GBM"
+  ]
+}
+
+## Model Evaluation Results (one record per candidate model)
+{
+  "S-LR": {
+    "outcome_type": "binary",
+    "outcome_direction": "adverse",
+    "policy_value_better": "lower",
+    "benefit_sign": -1.0,
+    "benefit_score_rule": "the treatment-benefit score is b_hat = benefit_sign * tau_hat, with benefit_sign = +1 for a beneficial outcome and -1 for an adverse one; b_hat > 0 always means the patient is predicted to benefit from treatment. The model-induced policy is 1{b_hat > 0}, the RATE ranks on b_hat with the sign-standardised pseudo-outcome (so a positive RATE always means better benefit ranking), and the high/low-benefit subgroups are the tails of b_hat. Subgroup CATEs remain on the native outcome scale and must be read against outcome_direction",
+    "bootstrap_scope": "units only; fitted predictions and propensity scores held fixed, so intervals do not propagate training-partition nuisance estimation uncertainty",
+    "policy_value": 0.32822093900730087,
+    "policy_value_ci_lower": 0.2918045329252425,
+    "policy_value_ci_upper": 0.3645121002044172,
+    "policy_treat_rate": 0.0,
+    "rmse_t0": 0.4381547888126745,
+    "rmse_t1": 0.46366584172054803,
+    "rmse_ratio_t0": 0.9444815017149809,
+    "rmse_ratio_t1": 0.9601113121975834,
+    "factual_fit_threshold": 1.0,
+    "degenerate_policy": true,
+    "poor_factual_fit": false,
+    "eligible_for_ranking": false,
+    "rate": -0.013344174640465487,
+    "rate_weight": "autoc",
+    "rate_ci_lower": -0.08740657427023998,
+    "rate_ci_upper": 0.06071822498930901,
+    "rate_p_value": 0.7239815989329488,
+    "rate_significant": false,
+    "balance": {
+      "max_smd_weighted": 0.24527032226975473,
+      "balance_quality": "acceptable"
+    },
+    "dr_policy_value": {
+      "dr_policy_value": 0.3258586626436266,
+      "dr_policy_value_ci_lower": 0.2918789481872743,
+      "dr_policy_value_ci_upper": 0.35845161553672755,
+      "dr_policy_value_se": 0.017252793235303102,
+      "ipw_dr_disagreement_sd_units": 0.005007,
+      "propensity_misspec_flag": false
+    },
+    "evalue": {
+      "applicable": true,
+      "conversion": "risk difference: RR = 1 + ATE/E[Y(0)]",
+      "relies_on_additional_approximation": false,
+      "reason": null,
+      "evalue_point": 1.375,
+      "evalue_ci_limit": 1.0,
+      "interpretation": "fragile"
+    },
+    "minority_arm_share": 0.38099389712292936,
+    "severe_imbalance": false,
+    "share_outside_overlap": 0.0,
+    "positivity_flag": false
+  },
+  "T-LR": {
+    "outcome_type": "binary",
+    "outcome_direction": "adverse",
+    "policy_value_better": "lower",
+    "benefit_sign": -1.0,
+    "benefit_score_rule": "the treatment-benefit score is b_hat = benefit_sign * tau_hat, with benefit_sign = +1 for a beneficial outcome and -1 for an adverse one; b_hat > 0 always means the patient is predicted to benefit from treatment. The model-induced policy is 1{b_hat > 0}, the RATE ranks on b_hat with the sign-standardised pseudo-outcome (so a positive RATE always means better benefit ranking), and the high/low-benefit subgroups are the tails of b_hat. Subgroup CATEs remain on the native outcome scale and must be read against outcome_direction",
+    "bootstrap_scope": "units only; fitted predictions and propensity scores held fixed, so intervals do not propagate training-partition nuisance estimation uncertainty",
+    "policy_value": 0.32082593909946316,
+    "policy_value_ci_lower": 0.28493795047432796,
+    "policy_value_ci_upper": 0.3634363802029622,
+    "policy_treat_rate": 0.2816041848299913,
+    "rmse_t0": 0.44073923841094137,
+    "rmse_t1": 0.4661331522696938,
+    "rmse_ratio_t0": 0.9500525120063265,
+    "rmse_ratio_t1": 0.9652203639236043,
+    "factual_fit_threshold": 1.0,
+    "degenerate_policy": false,
+    "poor_factual_fit": false,
+    "eligible_for_ranking": true,
+    "rate": 0.014168456571410953,
+    "rate_weight": "autoc",
+    "rate_ci_lower": -0.03742959709108595,
+    "rate_ci_upper": 0.06576651023390787,
+    "rate_p_value": 0.5904376101111735,
+    "rate_significant": false,
+    "balance": {
+      "max_smd_weighted": 0.24527032226975473,
+      "balance_quality": "acceptable"
+    },
+    "dr_policy_value": {
+      "dr_policy_value": 0.3214292074467439,
+      "dr_policy_value_ci_lower": 0.28629721160935856,
+      "dr_policy_value_ci_upper": 0.3608078984194971,
+      "dr_policy_value_se": 0.018805987417898296,
+      "ipw_dr_disagreement_sd_units": 0.001279,
+      "propensity_misspec_flag": false
+    },
+    "evalue": {
+      "applicable": true,
+      "conversion": "risk difference: RR = 1 + ATE/E[Y(0)]",
+      "relies_on_additional_approximation": false,
+      "reason": null,
+      "evalue_point": 1.346,
+      "evalue_ci_limit": 1.0,
+      "interpretation": "fragile"
+    },
+    "minority_arm_share": 0.38099389712292936,
+    "severe_imbalance": false,
+    "share_outside_overlap": 0.0,
+    "positivity_flag": false
+  },
+  "R-Forest": {
+    "outcome_type": "binary",
+    "outcome_direction": "adverse",
+    "policy_value_better": "lower",
+    "benefit_sign": -1.0,
+    "benefit_score_rule": "the treatment-benefit score is b_hat = benefit_sign * tau_hat, with benefit_sign = +1 for a beneficial outcome and -1 for an adverse one; b_hat > 0 always means the patient is predicted to benefit from treatment. The model-induced policy is 1{b_hat > 0}, the RATE ranks on b_hat with the sign-standardised pseudo-outcome (so a positive RATE always means better benefit ranking), and the high/low-benefit subgroups are the tails of b_hat. Subgroup CATEs remain on the native outcome scale and must be read against outcome_direction",
+    "bootstrap_scope": "units only; fitted predictions and propensity scores held fixed, so intervals do not propagate training-partition nuisance estimation uncertainty",
+    "policy_value": 0.32965148139241557,
+    "policy_value_ci_lower": 0.29234325666973243,
+    "policy_value_ci_upper": 0.3690517449688074,
+    "policy_treat_rate": 0.03487358326068003,
+    "rmse_t0": 0.43162321976654744,
+    "rmse_t1": 0.45277827574588936,
+    "rmse_ratio_t0": 0.9304021254334663,
+    "rmse_ratio_t1": 0.9375664656421896,
+    "factual_fit_threshold": 1.0,
+    "degenerate_policy": false,
+    "poor_factual_fit": false,
+    "eligible_for_ranking": true,
+    "rate": -6.402120859013483e-05,
+    "rate_weight": "autoc",
+    "rate_ci_lower": -0.04831955368360279,
+    "rate_ci_upper": 0.048191511266422515,
+    "rate_p_value": 0.99792521834342,
+    "rate_significant": false,
+    "balance": {
+      "max_smd_weighted": 0.24527032226975473,
+      "balance_quality": "acceptable"
+    },
+    "dr_policy_value": {
+      "dr_policy_value": 0.3330753618438872,
+      "dr_policy_value_ci_lower": 0.2981455797725528,
+      "dr_policy_value_ci_upper": 0.368346366615533,
+      "dr_policy_value_se": 0.01745787839024441,
+      "ipw_dr_disagreement_sd_units": 0.007257,
+      "propensity_misspec_flag": false
+    },
+    "evalue": {
+      "applicable": true,
+      "conversion": "risk difference: RR = 1 + ATE/E[Y(0)]",
+      "relies_on_additional_approximation": false,
+      "reason": null,
+      "evalue_point": 1.116,
+      "evalue_ci_limit": 1.0,
+      "interpretation": "fragile"
+    },
+    "minority_arm_share": 0.38099389712292936,
+    "severe_imbalance": false,
+    "share_outside_overlap": 0.0,
+    "positivity_flag": false
+  },
+  "S-kNN": {
+    "outcome_type": "binary",
+    "outcome_direction": "adverse",
+    "policy_value_better": "lower",
+    "benefit_sign": -1.0,
+    "benefit_score_rule": "the treatment-benefit score is b_hat = benefit_sign * tau_hat, with benefit_sign = +1 for a beneficial outcome and -1 for an adverse one; b_hat > 0 always means the patient is predicted to benefit from treatment. The model-induced policy is 1{b_hat > 0}, the RATE ranks on b_hat with the sign-standardised pseudo-outcome (so a positive RATE always means better benefit ranking), and the high/low-benefit subgroups are the tails of b_hat. Subgroup CATEs remain on the native outcome scale and must be read against outcome_direction",
+    "bootstrap_scope": "units only; fitted predictions and propensity scores held fixed, so intervals do not propagate training-partition nuisance estimation uncertainty",
+    "policy_value": 0.32880986421915104,
+    "policy_value_ci_lower": 0.29228016642963683,
+    "policy_value_ci_upper": 0.3652687256007765,
+    "policy_treat_rate": 0.0008718395815170009,
+    "rmse_t0": 0.49437770279512305,
+    "rmse_t1": 0.4928385468678858,
+    "rmse_ratio_t0": 1.065674978506211,
+    "rmse_ratio_t1": 1.020519135459761,
+    "factual_fit_threshold": 1.0,
+    "degenerate_policy": true,
+    "poor_factual_fit": true,
+    "eligible_for_ranking": false,
+    "rate": -0.0036113357300906574,
+    "rate_weight": "autoc",
+    "rate_ci_lower": -0.08555306761467749,
+    "rate_ci_upper": 0.07833039615449616,
+    "rate_p_value": 0.9311634601599372,
+    "rate_significant": false,
+    "balance": {
+      "max_smd_weighted": 0.24527032226975473,
+      "balance_quality": "acceptable"
+    },
+    "dr_policy_value": {
+      "dr_policy_value": 0.3379691720844135,
+      "dr_policy_value_ci_lower": 0.30289756340890717,
+      "dr_policy_value_ci_upper": 0.3738904542046601,
+      "dr_policy_value_se": 0.01813479549523844,
+      "ipw_dr_disagreement_sd_units": 0.019413,
+      "propensity_misspec_flag": false
+    },
+    "evalue": {
+      "applicable": true,
+      "conversion": "risk difference: RR = 1 + ATE/E[Y(0)]",
+      "relies_on_additional_approximation": false,
+      "reason": null,
+      "evalue_point": 1.217,
+      "evalue_ci_limit": 1.0,
+      "interpretation": "fragile"
+    },
+    "minority_arm_share": 0.38099389712292936,
+    "severe_imbalance": false,
+    "share_outside_overlap": 0.0,
+    "positivity_flag": false
+  },
+  "S-GBM": {
+    "outcome_type": "binary",
+    "outcome_direction": "adverse",
+    "policy_value_better": "lower",
+    "benefit_sign": -1.0,
+    "benefit_score_rule": "the treatment-benefit score is b_hat = benefit_sign * tau_hat, with benefit_sign = +1 for a beneficial outcome and -1 for an adverse one; b_hat > 0 always means the patient is predicted to benefit from treatment. The model-induced policy is 1{b_hat > 0}, the RATE ranks on b_hat with the sign-standardised pseudo-outcome (so a positive RATE always means better benefit ranking), and the high/low-benefit subgroups are the tails of b_hat. Subgroup CATEs remain on the native outcome scale and must be read against outcome_direction",
+    "bootstrap_scope": "units only; fitted predictions and propensity scores held fixed, so intervals do not propagate training-partition nuisance estimation uncertainty",
+    "policy_value": 0.3508245441496589,
+    "policy_value_ci_lower": 0.31189066465343007,
+    "policy_value_ci_upper": 0.39068087677103,
+    "policy_treat_rate": 0.22580645161290322,
+    "rmse_t0": 0.43501006263323966,
+    "rmse_t1": 0.4616805049456897,
+    "rmse_ratio_t0": 0.937702765569055,
+    "rmse_ratio_t1": 0.9560002819586723,
+    "factual_fit_threshold": 1.0,
+    "degenerate_policy": false,
+    "poor_factual_fit": false,
+    "eligible_for_ranking": true,
+    "rate": -0.04005936481860869,
+    "rate_weight": "autoc",
+    "rate_ci_lower": -0.09600281089623669,
+    "rate_ci_upper": 0.015884081259019314,
+    "rate_p_value": 0.16046923829456694,
+    "rate_significant": false,
+    "balance": {
+      "max_smd_weighted": 0.24527032226975473,
+      "balance_quality": "acceptable"
+    },
+    "dr_policy_value": {
+      "dr_policy_value": 0.3533089574532047,
+      "dr_policy_value_ci_lower": 0.31798533130124457,
+      "dr_policy_value_ci_upper": 0.3907218652223515,
+      "dr_policy_value_se": 0.018041817638306964,
+      "ipw_dr_disagreement_sd_units": 0.005266,
+      "propensity_misspec_flag": false
+    },
+    "evalue": {
+      "applicable": true,
+      "conversion": "risk difference: RR = 1 + ATE/E[Y(0)]",
+      "relies_on_additional_approximation": false,
+      "reason": null,
+      "evalue_point": 1.215,
+      "evalue_ci_limit": 1.0,
+      "interpretation": "fragile"
+    },
+    "minority_arm_share": 0.38099389712292936,
+    "severe_imbalance": false,
+    "share_outside_overlap": 0.0,
+    "positivity_flag": false
+  },
+  "Dragonnet": {
+    "outcome_type": "binary",
+    "outcome_direction": "adverse",
+    "policy_value_better": "lower",
+    "benefit_sign": -1.0,
+    "benefit_score_rule": "the treatment-benefit score is b_hat = benefit_sign * tau_hat, with benefit_sign = +1 for a beneficial outcome and -1 for an adverse one; b_hat > 0 always means the patient is predicted to benefit from treatment. The model-induced policy is 1{b_hat > 0}, the RATE ranks on b_hat with the sign-standardised pseudo-outcome (so a positive RATE always means better benefit ranking), and the high/low-benefit subgroups are the tails of b_hat. Subgroup CATEs remain on the native outcome scale and must be read against outcome_direction",
+    "bootstrap_scope": "units only; fitted predictions and propensity scores held fixed, so intervals do not propagate training-partition nuisance estimation uncertainty",
+    "policy_value": 0.34317484189160447,
+    "policy_value_ci_lower": 0.3064950444487626,
+    "policy_value_ci_upper": 0.3846488636208888,
+    "policy_treat_rate": 0.33217088055797733,
+    "rmse_t0": 0.5177520097288135,
+    "rmse_t1": 0.5291778091545362,
+    "rmse_ratio_t0": 1.116060369874642,
+    "rmse_ratio_t1": 1.0957667246909646,
+    "factual_fit_threshold": 1.0,
+    "degenerate_policy": false,
+    "poor_factual_fit": true,
+    "eligible_for_ranking": false,
+    "rate": 0.02084526530370088,
+    "rate_weight": "autoc",
+    "rate_ci_lower": -0.08078267347550375,
+    "rate_ci_upper": 0.12247320408290552,
+    "rate_p_value": 0.6876674531594833,
+    "rate_significant": false,
+    "balance": {
+      "max_smd_weighted": 0.24527032226975473,
+      "balance_quality": "acceptable"
+    },
+    "dr_policy_value": {
+      "dr_policy_value": 0.33272284655548295,
+      "dr_policy_value_ci_lower": 0.2936710631962634,
+      "dr_policy_value_ci_upper": 0.37468702747424815,
+      "dr_policy_value_se": 0.020475651811569233,
+      "ipw_dr_disagreement_sd_units": 0.022153,
+      "propensity_misspec_flag": false
+    },
+    "evalue": {
+      "applicable": true,
+      "conversion": "risk difference: RR = 1 + ATE/E[Y(0)]",
+      "relies_on_additional_approximation": false,
+      "reason": null,
+      "evalue_point": 1.387,
+      "evalue_ci_limit": 1.0,
+      "interpretation": "fragile"
+    },
+    "minority_arm_share": 0.38099389712292936,
+    "severe_imbalance": false,
+    "share_outside_overlap": 0.0,
+    "positivity_flag": false,
+    "native_propensity_sensitivity": {
+      "note": "policy value under the model's own propensity head; sensitivity only, not used for ranking",
+      "policy_value": 0.3255030417621966,
+      "policy_value_ci_lower": 0.23790756639736432,
+      "policy_value_ci_upper": 0.42607361690577256,
+      "max_smd_weighted": 0.4364206816414267,
+      "share_outside_overlap": 0.17000871839581516
+    }
+  },
+  "C-XGBoost (treg)": {
+    "outcome_type": "binary",
+    "outcome_direction": "adverse",
+    "policy_value_better": "lower",
+    "benefit_sign": -1.0,
+    "benefit_score_rule": "the treatment-benefit score is b_hat = benefit_sign * tau_hat, with benefit_sign = +1 for a beneficial outcome and -1 for an adverse one; b_hat > 0 always means the patient is predicted to benefit from treatment. The model-induced policy is 1{b_hat > 0}, the RATE ranks on b_hat with the sign-standardised pseudo-outcome (so a positive RATE always means better benefit ranking), and the high/low-benefit subgroups are the tails of b_hat. Subgroup CATEs remain on the native outcome scale and must be read against outcome_direction",
+    "bootstrap_scope": "units only; fitted predictions and propensity scores held fixed, so intervals do not propagate training-partition nuisance estimation uncertainty",
+    "policy_value": 0.3284606829800217,
+    "policy_value_ci_lower": 0.288248161040608,
+    "policy_value_ci_upper": 0.370971869338999,
+    "policy_treat_rate": 0.27898866608544026,
+    "rmse_t0": 0.4326212379069754,
+    "rmse_t1": 0.45645660781898423,
+    "rmse_ratio_t0": 0.9325534420368167,
+    "rmse_ratio_t1": 0.9451831755992842,
+    "factual_fit_threshold": 1.0,
+    "degenerate_policy": false,
+    "poor_factual_fit": false,
+    "eligible_for_ranking": true,
+    "rate": -0.0033249879189728815,
+    "rate_weight": "autoc",
+    "rate_ci_lower": -0.05950436175080916,
+    "rate_ci_upper": 0.0528543859128634,
+    "rate_p_value": 0.9076501582884371,
+    "rate_significant": false,
+    "balance": {
+      "max_smd_weighted": 0.24527032226975473,
+      "balance_quality": "acceptable"
+    },
+    "dr_policy_value": {
+      "dr_policy_value": 0.32586288892767756,
+      "dr_policy_value_ci_lower": 0.2921699397063032,
+      "dr_policy_value_ci_upper": 0.3647531588839673,
+      "dr_policy_value_se": 0.018398431379773282,
+      "ipw_dr_disagreement_sd_units": 0.005506,
+      "propensity_misspec_flag": false
+    },
+    "evalue": {
+      "applicable": true,
+      "conversion": "risk difference: RR = 1 + ATE/E[Y(0)]",
+      "relies_on_additional_approximation": false,
+      "reason": null,
+      "evalue_point": 1.234,
+      "evalue_ci_limit": 1.0,
+      "interpretation": "fragile"
+    },
+    "minority_arm_share": 0.38099389712292936,
+    "severe_imbalance": false,
+    "share_outside_overlap": 0.0,
+    "positivity_flag": false,
+    "native_propensity_sensitivity": {
+      "note": "policy value under the model's own propensity head; sensitivity only, not used for ranking",
+      "policy_value": 0.33379606148251395,
+      "policy_value_ci_lower": 0.29225347118971884,
+      "policy_value_ci_upper": 0.37833422241670794,
+      "max_smd_weighted": 0.2424058321153085,
+      "share_outside_overlap": 0.0008718395815170009
+    }
+  },
+  "C-XGBoost": {
+    "outcome_type": "binary",
+    "outcome_direction": "adverse",
+    "policy_value_better": "lower",
+    "benefit_sign": -1.0,
+    "benefit_score_rule": "the treatment-benefit score is b_hat = benefit_sign * tau_hat, with benefit_sign = +1 for a beneficial outcome and -1 for an adverse one; b_hat > 0 always means the patient is predicted to benefit from treatment. The model-induced policy is 1{b_hat > 0}, the RATE ranks on b_hat with the sign-standardised pseudo-outcome (so a positive RATE always means better benefit ranking), and the high/low-benefit subgroups are the tails of b_hat. Subgroup CATEs remain on the native outcome scale and must be read against outcome_direction",
+    "bootstrap_scope": "units only; fitted predictions and propensity scores held fixed, so intervals do not propagate training-partition nuisance estimation uncertainty",
+    "policy_value": 0.3225067457705283,
+    "policy_value_ci_lower": 0.2813996490361332,
+    "policy_value_ci_upper": 0.36796079359436573,
+    "policy_treat_rate": 0.3269398430688753,
+    "rmse_t0": 0.433952990552935,
+    "rmse_t1": 0.4690557143065897,
+    "rmse_ratio_t0": 0.9354241529615502,
+    "rmse_ratio_t1": 0.9712721033871168,
+    "factual_fit_threshold": 1.0,
+    "degenerate_policy": false,
+    "poor_factual_fit": false,
+    "eligible_for_ranking": true,
+    "rate": -0.0047419782607774075,
+    "rate_weight": "autoc",
+    "rate_ci_lower": -0.0649761168221592,
+    "rate_ci_upper": 0.05549216030060438,
+    "rate_p_value": 0.8773712363447754,
+    "rate_significant": false,
+    "balance": {
+      "max_smd_weighted": 0.24527032226975473,
+      "balance_quality": "acceptable"
+    },
+    "dr_policy_value": {
+      "dr_policy_value": 0.32237293351507357,
+      "dr_policy_value_ci_lower": 0.2866433658490436,
+      "dr_policy_value_ci_upper": 0.3633229209903224,
+      "dr_policy_value_se": 0.019403528349860873,
+      "ipw_dr_disagreement_sd_units": 0.000284,
+      "propensity_misspec_flag": false
+    },
+    "evalue": {
+      "applicable": true,
+      "conversion": "risk difference: RR = 1 + ATE/E[Y(0)]",
+      "relies_on_additional_approximation": false,
+      "reason": null,
+      "evalue_point": 1.341,
+      "evalue_ci_limit": 1.0,
+      "interpretation": "fragile"
+    },
+    "minority_arm_share": 0.38099389712292936,
+    "severe_imbalance": false,
+    "share_outside_overlap": 0.0,
+    "positivity_flag": false
+  },
+  "Causal Forest": {
+    "outcome_type": "binary",
+    "outcome_direction": "adverse",
+    "policy_value_better": "lower",
+    "benefit_sign": -1.0,
+    "benefit_score_rule": "the treatment-benefit score is b_hat = benefit_sign * tau_hat, with benefit_sign = +1 for a beneficial outcome and -1 for an adverse one; b_hat > 0 always means the patient is predicted to benefit from treatment. The model-induced policy is 1{b_hat > 0}, the RATE ranks on b_hat with the sign-standardised pseudo-outcome (so a positive RATE always means better benefit ranking), and the high/low-benefit subgroups are the tails of b_hat. Subgroup CATEs remain on the native outcome scale and must be read against outcome_direction",
+    "bootstrap_scope": "units only; fitted predictions and propensity scores held fixed, so intervals do not propagate training-partition nuisance estimation uncertainty",
+    "policy_value": 0.3365517924028244,
+    "policy_value_ci_lower": 0.29801104724581456,
+    "policy_value_ci_upper": 0.37581903150496865,
+    "policy_treat_rate": 0.1926765475152572,
+    "rmse_t0": 0.42962513391250723,
+    "rmse_t1": 0.4587129219210685,
+    "rmse_ratio_t0": 0.926095074190016,
+    "rmse_ratio_t1": 0.949855317686015,
+    "factual_fit_threshold": 1.0,
+    "degenerate_policy": false,
+    "poor_factual_fit": false,
+    "eligible_for_ranking": true,
+    "rate": -0.010855669236168842,
+    "rate_weight": "autoc",
+    "rate_ci_lower": -0.06084866248181896,
+    "rate_ci_upper": 0.03913732400948128,
+    "rate_p_value": 0.6703979731972352,
+    "rate_significant": false,
+    "balance": {
+      "max_smd_weighted": 0.24527032226975473,
+      "balance_quality": "acceptable"
+    },
+    "dr_policy_value": {
+      "dr_policy_value": 0.33611562517495674,
+      "dr_policy_value_ci_lower": 0.2998866291726724,
+      "dr_policy_value_ci_upper": 0.373131511684617,
+      "dr_policy_value_se": 0.01821456960388196,
+      "ipw_dr_disagreement_sd_units": 0.000924,
+      "propensity_misspec_flag": false
+    },
+    "evalue": {
+      "applicable": true,
+      "conversion": "risk difference: RR = 1 + ATE/E[Y(0)]",
+      "relies_on_additional_approximation": false,
+      "reason": null,
+      "evalue_point": 1.178,
+      "evalue_ci_limit": 1.0,
+      "interpretation": "fragile"
+    },
+    "minority_arm_share": 0.38099389712292936,
+    "severe_imbalance": false,
+    "share_outside_overlap": 0.0,
+    "positivity_flag": false
+  },
+  "DR-Learner": {
+    "outcome_type": "binary",
+    "outcome_direction": "adverse",
+    "policy_value_better": "lower",
+    "benefit_sign": -1.0,
+    "benefit_score_rule": "the treatment-benefit score is b_hat = benefit_sign * tau_hat, with benefit_sign = +1 for a beneficial outcome and -1 for an adverse one; b_hat > 0 always means the patient is predicted to benefit from treatment. The model-induced policy is 1{b_hat > 0}, the RATE ranks on b_hat with the sign-standardised pseudo-outcome (so a positive RATE always means better benefit ranking), and the high/low-benefit subgroups are the tails of b_hat. Subgroup CATEs remain on the native outcome scale and must be read against outcome_direction",
+    "bootstrap_scope": "units only; fitted predictions and propensity scores held fixed, so intervals do not propagate training-partition nuisance estimation uncertainty",
+    "policy_value": 0.34014802256964666,
+    "policy_value_ci_lower": 0.3016772900594052,
+    "policy_value_ci_upper": 0.3791206678174586,
+    "policy_treat_rate": 0.24847428073234526,
+    "rmse_t0": 0.42623949328259436,
+    "rmse_t1": 0.4594034660539966,
+    "rmse_ratio_t0": 0.9187970255824166,
+    "rmse_ratio_t1": 0.9512852251192124,
+    "factual_fit_threshold": 1.0,
+    "degenerate_policy": false,
+    "poor_factual_fit": false,
+    "eligible_for_ranking": true,
+    "rate": 0.003705360410712192,
+    "rate_weight": "autoc",
+    "rate_ci_lower": -0.04603670636153818,
+    "rate_ci_upper": 0.05344742718296256,
+    "rate_p_value": 0.8839187752694426,
+    "rate_significant": false,
+    "balance": {
+      "max_smd_weighted": 0.24527032226975473,
+      "balance_quality": "acceptable"
+    },
+    "dr_policy_value": {
+      "dr_policy_value": 0.3430576619657544,
+      "dr_policy_value_ci_lower": 0.30757249637015716,
+      "dr_policy_value_ci_upper": 0.379154120768572,
+      "dr_policy_value_se": 0.01786944336696642,
+      "ipw_dr_disagreement_sd_units": 0.006167,
+      "propensity_misspec_flag": false
+    },
+    "evalue": {
+      "applicable": true,
+      "conversion": "risk difference: RR = 1 + ATE/E[Y(0)]",
+      "relies_on_additional_approximation": false,
+      "reason": null,
+      "evalue_point": 1.116,
+      "evalue_ci_limit": 1.0,
+      "interpretation": "fragile"
+    },
+    "minority_arm_share": 0.38099389712292936,
+    "severe_imbalance": false,
+    "share_outside_overlap": 0.0,
+    "positivity_flag": false
+  }
+}
+
+Apply the framework rules and produce the complete evaluation report. Reply with
+a markdown code block only, with no additional commentary.

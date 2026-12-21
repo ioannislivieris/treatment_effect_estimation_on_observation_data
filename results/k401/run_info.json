@@ -1,0 +1,177 @@
+{
+  "name": "Effect of 401(k) Eligibility on Net Financial Assets",
+  "data": "https://github.com/VC2015/DMLonGitHub/raw/master/sipp1991.dta",
+  "treatment": {
+    "column": "e401"
+  },
+  "outcome": {
+    "column": "net_tfa",
+    "type": "continuous",
+    "direction": "beneficial"
+  },
+  "covariates": [
+    "age",
+    "inc",
+    "educ",
+    "fsize",
+    "marr",
+    "twoearn",
+    "db",
+    "pira",
+    "hown"
+  ],
+  "split": {
+    "eval_size": 0.2,
+    "policy_size": 0.2,
+    "seed": 1983,
+    "stratify": "auto"
+  },
+  "partitions": {
+    "train": {
+      "n": 5949,
+      "n_treated": 2203,
+      "n_control": 3746
+    },
+    "eval": {
+      "n": 1983,
+      "n_treated": 752,
+      "n_control": 1231
+    },
+    "policy": {
+      "n": 1983,
+      "n_treated": 727,
+      "n_control": 1256
+    }
+  },
+  "n_bootstrap": 1000,
+  "bootstrap_seed": 42,
+  "propensity_model": {
+    "type": "RandomForestClassifier",
+    "n_estimators": 100,
+    "max_depth": 6,
+    "class_weight": null,
+    "random_state": 42
+  },
+  "propensity_tuning": {
+    "rule": "smallest max_depth with 5-fold CV max weighted SMD < 0.1 on the training partition (outcome-blind)",
+    "candidates": [
+      {
+        "max_depth": 3,
+        "max_smd_weighted_cv": 0.2347157042222487
+      },
+      {
+        "max_depth": 4,
+        "max_smd_weighted_cv": 0.1664615033468853
+      },
+      {
+        "max_depth": 5,
+        "max_smd_weighted_cv": 0.11479172737973903
+      },
+      {
+        "max_depth": 6,
+        "max_smd_weighted_cv": 0.07852373684049965
+      },
+      {
+        "max_depth": 8,
+        "max_smd_weighted_cv": 0.030193835865416366
+      }
+    ],
+    "chosen_max_depth": 6
+  },
+  "propensity_clip": [
+    0.01,
+    0.99
+  ],
+  "models": {
+    "S-LR": {
+      "model": "S-LR"
+    },
+    "T-LR": {
+      "model": "T-LR"
+    },
+    "R-Forest": {
+      "model": "R-Forest",
+      "n_estimators": 150,
+      "max_depth": 6,
+      "min_samples_split": 4,
+      "random_state": 42
+    },
+    "S-kNN": {
+      "model": "S-kNN",
+      "n_neighbors": 30,
+      "metric": "l1"
+    },
+    "S-GBM": {
+      "model": "S-GBM",
+      "n_estimators": 100,
+      "max_depth": 5,
+      "learning_rate": 0.1,
+      "random_state": 42
+    },
+    "C-XGBoost": {
+      "model": "C-XGBoost",
+      "n_estimators": 200,
+      "max_depth": 3,
+      "min_child_weight": 2,
+      "max_leaves": 8,
+      "learning_rate": 0.05,
+      "tree_method": "hist"
+    },
+    "C-XGBoost (treg)": {
+      "model": "C-XGBoost (treg)",
+      "n_estimators": 100,
+      "max_depth": 3,
+      "min_child_weight": 1,
+      "max_leaves": 8,
+      "learning_rate": 0.05,
+      "reg_alpha": 1.0,
+      "tree_method": "hist",
+      "epsilon": 0.001
+    },
+    "Causal Forest": {
+      "model": "Causal Forest",
+      "n_estimators": 100,
+      "min_samples_leaf": 20,
+      "max_depth": 10,
+      "random_state": 42
+    },
+    "DR-Learner": {
+      "model": "DR-Learner",
+      "model_regression": "gbf",
+      "min_propensity": 0.01,
+      "random_state": 42
+    },
+    "Dragonnet": {
+      "model": "Dragonnet"
+    }
+  },
+  "llm": {
+    "provider": "anthropic",
+    "model": "claude-sonnet-5-5"
+  },
+  "llm_checks_phase1": [
+    {
+      "n_numbers": 139,
+      "unsupported_numbers": 0,
+      "unsupported_examples": "",
+      "verbatim_share": 1.0,
+      "selection_ok": true,
+      "attempt": 1,
+      "passed": true
+    }
+  ],
+  "llm_checks_phase2": [
+    {
+      "n_numbers": 68,
+      "unsupported_numbers": 0,
+      "unsupported_examples": "",
+      "verbatim_share": 1.0,
+      "gate_ok": true,
+      "section3_number_free": true,
+      "verdict_ok": true,
+      "bullets_ok": true,
+      "attempt": 1,
+      "passed": true
+    }
+  ]
+}

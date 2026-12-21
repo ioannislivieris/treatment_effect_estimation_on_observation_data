@@ -1,0 +1,59 @@
+{
+  "selected_model": "S-GBM",
+  "selection_status": "indicative (top-two policy-value CIs overlap)",
+  "runner_up": "R-Forest",
+  "rate_agrees_with_policy_value": false,
+  "paired_differences_vs_selected": {
+    "T-LR": {
+      "difference": 1897.3762889803402,
+      "ci_lower": -966.493954669454,
+      "ci_upper": 4719.163699455825,
+      "significant": false
+    },
+    "R-Forest": {
+      "difference": 102.26718619051826,
+      "ci_lower": -2480.6080576050294,
+      "ci_upper": 2562.7510235358245,
+      "significant": false
+    },
+    "S-kNN": {
+      "difference": 9543.42082197823,
+      "ci_lower": 4038.865022523864,
+      "ci_upper": 15427.269931487901,
+      "significant": true
+    },
+    "C-XGBoost": {
+      "difference": 1185.434659734994,
+      "ci_lower": -1143.6266058235133,
+      "ci_upper": 3554.281107374288,
+      "significant": false
+    },
+    "C-XGBoost (treg)": {
+      "difference": 809.817814771719,
+      "ci_lower": -1405.0904514372273,
+      "ci_upper": 3234.7953408107323,
+      "significant": false
+    },
+    "Causal Forest": {
+      "difference": 3835.750840393095,
+      "ci_lower": 241.37690232672122,
+      "ci_upper": 8693.159863760153,
+      "significant": true
+    },
+    "DR-Learner": {
+      "difference": 6782.718135443472,
+      "ci_lower": 2647.9262562930858,
+      "ci_upper": 11652.67270200622,
+      "significant": true
+    }
+  },
+  "selection_sensitivity": {
+    "primary (IPW policy value)": "S-GBM",
+    "DR policy value": "R-Forest",
+    "RATE (AUTOC) first": "T-LR",
+    "RATE (Qini) first": "T-LR",
+    "DR tau-risk (min)": "C-XGBoost (treg)",
+    "IPW policy value, kappa = 0.95": "S-GBM",
+    "IPW policy value, kappa = 1.05": "S-GBM"
+  }
+}

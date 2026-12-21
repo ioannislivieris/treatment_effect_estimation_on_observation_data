@@ -1,0 +1,248 @@
+{
+  "selected_model": "S-GBM",
+  "outcome_type": "continuous",
+  "outcome_direction": "beneficial",
+  "policy_value_better": "higher",
+  "benefit_sign": 1.0,
+  "benefit_score_rule": "the treatment-benefit score is b_hat = benefit_sign * tau_hat, with benefit_sign = +1 for a beneficial outcome and -1 for an adverse one; b_hat > 0 always means the patient is predicted to benefit from treatment. The model-induced policy is 1{b_hat > 0}, the RATE ranks on b_hat with the sign-standardised pseudo-outcome (so a positive RATE always means better benefit ranking), and the high/low-benefit subgroups are the tails of b_hat. Subgroup CATEs remain on the native outcome scale and must be read against outcome_direction",
+  "bootstrap_scope": "units only; fitted predictions and propensity scores held fixed, so intervals do not propagate training-partition nuisance estimation uncertainty",
+  "ate": 8871.76021384265,
+  "ate_ci_lower": 3071.108356789271,
+  "ate_ci_upper": 14672.412070896029,
+  "ate_significant": true,
+  "ate_ci_method": "AIPW Wald interval, ate +/- z * sd(psi_i) / sqrt(n), with the nuisance functions fitted on the independent training partition (sample splitting); by Neyman orthogonality of the AIPW score, first-stage nuisance error enters only at second order. The fixed-nuisance percentile bootstrap interval is reported as a sensitivity check (ate_ci_lower_boot / ate_ci_upper_boot)",
+  "ate_ci_lower_boot": 2653.496334959884,
+  "ate_ci_upper_boot": 14437.544746548552,
+  "ate_significant_boot": true,
+  "baseline_outcome_control": 12061.645700636942,
+  "relative_change_vs_control": 0.7355348046224038,
+  "subgroup_quantile": 0.25,
+  "subgroup_definition_rule": "high-benefit = predicted treatment-benefit score above the 75th percentile; low-benefit = below the 25th percentile",
+  "multiplicity_note": "no multiple-testing correction is applied across subgroups; estimates are hypothesis-generating",
+  "rate": 1871.5362199065637,
+  "rate_weight": "autoc",
+  "rate_ci_lower": -6567.70853206112,
+  "rate_ci_upper": 10310.780971874248,
+  "rate_p_value": 0.6638084738993002,
+  "rate_significant": false,
+  "cate_high": {
+    "cate": 16166.05869875406,
+    "cate_ci_lower": 7195.643929261607,
+    "cate_ci_upper": 25136.473468246513,
+    "n": 536,
+    "significant": true
+  },
+  "cate_low": {
+    "cate": 9230.722657178367,
+    "cate_ci_lower": -9213.224300886273,
+    "cate_ci_upper": 27674.66961524301,
+    "n": 507,
+    "significant": false
+  },
+  "current_treat_rate": 0.36661623802319715,
+  "model_policy_treat_rate": 0.9586485123550177,
+  "optimal_treat_rate": 0.9586485123550177,
+  "delta_r_treat": 0.5920322743318205,
+  "reallocation_class": "large",
+  "current_policy_value": 19822.370146243065,
+  "delta_v_estimand": "ipw",
+  "delta_v_estimand_rule": "IPW is the pre-specified primary estimator and DR a pre-specified sensitivity check; no estimator is selected after observing the data. When |V_IPW - V_DR| / sd(Y) exceeds 0.1, or the two contrasts disagree in sign, the contrast is flagged estimator-sensitive and does not support a directional policy conclusion.",
+  "delta_v": 5208.265279979492,
+  "delta_v_ci_lower": 1475.524366648436,
+  "delta_v_ci_upper": 9452.558277264012,
+  "delta_v_significant": true,
+  "delta_v_direction": "beneficial",
+  "delta_v_ipw": 5208.265279979492,
+  "delta_v_dr": 4607.592063568241,
+  "delta_v_dr_ci_lower": 1595.2345066139335,
+  "delta_v_dr_ci_upper": 7976.90757433199,
+  "estimator_sign_disagreement": false,
+  "delta_v_estimator_sensitive": false,
+  "delta_v_supports_direction": true,
+  "ipw_dr_disagreement_sd_units": 0.008929,
+  "propensity_misspec_flag": false,
+  "balance": {
+    "max_smd_weighted": 0.13599335521490072,
+    "balance_quality": "acceptable"
+  },
+  "evalue": {
+    "applicable": true,
+    "conversion": "standardised mean difference: RR = exp(0.91 d)",
+    "relies_on_additional_approximation": true,
+    "reason": null,
+    "evalue_point": 1.507,
+    "evalue_ci_limit": 1.253,
+    "interpretation": "fragile"
+  },
+  "minority_arm_share": 0.36661623802319715,
+  "severe_imbalance": false,
+  "share_outside_overlap": 0.0005042864346949068,
+  "positivity_flag": false,
+  "actionability_gate": 1,
+  "actionability_gate_components": {
+    "ate_ci_excludes_zero": true,
+    "policy_value_signs_agree": true,
+    "dr_discrepancy_within_threshold": true,
+    "balance_within_threshold": true,
+    "overlap_ok": true
+  },
+  "value_flag": 1,
+  "value_flag_rule": "V = 1 when Delta_V favours the induced rule (delta_v_direction = beneficial) with a bootstrap interval excluding zero",
+  "actionability_gate_bootstrap_ate_ci": 1,
+  "actionability_gate_rule": "alpha = 1 requires ALL of: the ATE confidence interval excluding zero; agreeing signs of the IPW and DR policy contrasts; |V_IPW - V_DR| / sd(Y) <= 0.1; max weighted SMD <= 0.25; and no positivity flag. It is a conservative evidence gate, not a test of causal truth: alpha = 1 permits cautious policy translation and does not establish prospective benefit.",
+  "weights": {
+    "ate_weights_treated": {
+      "n": 727,
+      "ess": 551.026851806882,
+      "min": 1.2804247874812296,
+      "median": 2.08294441197807,
+      "max": 12.047877399731336
+    },
+    "ate_weights_control": {
+      "n": 1256,
+      "ess": 1139.5848664998691,
+      "min": 1.0446435500137978,
+      "median": 1.401971485812231,
+      "max": 4.185558916371727
+    },
+    "policy_weights_concordant": {
+      "n": 733,
+      "ess": 554.4225782848911,
+      "min": 1.1465994137195208,
+      "median": 2.0751584357336887,
+      "max": 12.047877399731336
+    },
+    "n_concordant": 733,
+    "n_discordant": 1250
+  },
+  "contrasts_vs_reference_rules": {
+    "treat_all": {
+      "difference": -657.2858577462175,
+      "ci_lower": -3595.002359396102,
+      "ci_upper": 4045.7865436023953,
+      "significant": false
+    },
+    "treat_none": {
+      "difference": 8873.866131206916,
+      "ci_lower": 3191.4262994782484,
+      "ci_upper": 14281.665848598503,
+      "significant": true
+    },
+    "current_practice": {
+      "difference": 5208.265279979492,
+      "ci_lower": 1475.524366648436,
+      "ci_upper": 9452.558277264012,
+      "significant": true
+    }
+  },
+  "toc_at_subgroup_quantile": {
+    "u": 0.25,
+    "toc": 8542.061065194686,
+    "se": 4490.630982800338,
+    "ci_lower": -259.5756610939752,
+    "ci_upper": 17343.697791483348
+  },
+  "blp_calibration": {
+    "beta_1": 8871.760213842656,
+    "beta_1_se": 2955.650938039045,
+    "beta_2": 1.0088421777557695,
+    "beta_2_se": 1.3185496860443275,
+    "beta_2_ci_lower": -1.5755152068911127,
+    "beta_2_ci_upper": 3.593199562402652,
+    "beta_2_p_value": 0.44420305288080164,
+    "applicable": true
+  },
+  "gate_threshold_sensitivity": {
+    "ate_ci_level": {
+      "0.90": 1,
+      "0.95": 1,
+      "0.99": 1
+    },
+    "dr_discrepancy_threshold": {
+      "0.05": 1,
+      "0.1": 1,
+      "0.15": 1,
+      "0.2": 1
+    },
+    "balance_threshold": {
+      "0.1": 0,
+      "0.15": 1,
+      "0.2": 1,
+      "0.25": 1,
+      "0.3": 1
+    },
+    "overlap_share_threshold": {
+      "0.005": 1,
+      "0.01": 1,
+      "0.05": 1,
+      "0.1": 1
+    }
+  },
+  "crossfit_sensitivity": {
+    "folds": 5,
+    "ate": 8645.228173317242,
+    "ate_ci_lower": 2943.7353718453005,
+    "ate_ci_upper": 14346.720974789183,
+    "ate_significant": true,
+    "pv_dr": 25025.076821413408,
+    "delta_v_dr": 5202.7066751703405,
+    "delta_v_dr_ci_lower": 2129.3730334415477,
+    "delta_v_dr_ci_upper": 8276.040316899132,
+    "ipw_dr_disagreement_sd_units": 8.262467670667174e-05,
+    "gate_components": {
+      "ate_ci_excludes_zero": true,
+      "policy_value_signs_agree": true,
+      "dr_discrepancy_within_threshold": true,
+      "balance_within_threshold": true,
+      "overlap_ok": true
+    }
+  },
+  "actionability_gate_crossfit": 1,
+  "entropy_balancing_sensitivity": {
+    "ate": 8979.1776688421,
+    "ate_ci_lower": 2280.6935335289154,
+    "ate_ci_upper": 15677.661804155283,
+    "delta_v": 4265.008812993667,
+    "delta_v_ci_lower": 591.0222645183707,
+    "delta_v_ci_upper": 8559.98334295627,
+    "delta_v_significant": true,
+    "delta_v_dr": 5684.881516038597,
+    "share_outside_overlap": 0.06505295007564296,
+    "actionability_gate": 0,
+    "actionability_gate_components": {
+      "ate_ci_excludes_zero": true,
+      "policy_value_signs_agree": true,
+      "dr_discrepancy_within_threshold": true,
+      "balance_within_threshold": true,
+      "overlap_ok": false
+    },
+    "value_flag": 1,
+    "max_smd_weighted": 0.024498213655462137,
+    "ipw_dr_disagreement_sd_units": 0.021105,
+    "weights": {
+      "ate_weights_treated": {
+        "n": 727,
+        "ess": 557.7232535097282,
+        "min": 1.0101010101010102,
+        "median": 2.4851697597905478,
+        "max": 9.235474385222195
+      },
+      "ate_weights_control": {
+        "n": 1256,
+        "ess": 1135.5731667045675,
+        "min": 1.0101010101010102,
+        "median": 1.4190406734107146,
+        "max": 5.101594503164999
+      },
+      "policy_weights_concordant": {
+        "n": 733,
+        "ess": 562.421819168257,
+        "min": 1.0101010101010102,
+        "median": 2.436307216236357,
+        "max": 9.235474385222195
+      },
+      "n_concordant": 733,
+      "n_discordant": 1250
+    }
+  }
+}

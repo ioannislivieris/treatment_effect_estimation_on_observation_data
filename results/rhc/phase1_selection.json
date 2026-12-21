@@ -1,0 +1,53 @@
+{
+  "selected_model": "T-LR",
+  "selection_status": "indicative (top-two policy-value CIs overlap)",
+  "runner_up": "C-XGBoost",
+  "rate_agrees_with_policy_value": true,
+  "paired_differences_vs_selected": {
+    "R-Forest": {
+      "difference": -0.008825542292952404,
+      "ci_lower": -0.03769848859289556,
+      "ci_upper": 0.022172061612848605,
+      "significant": false
+    },
+    "S-GBM": {
+      "difference": -0.029998605050195748,
+      "ci_lower": -0.06271008115234404,
+      "ci_upper": 0.001587379339233561,
+      "significant": false
+    },
+    "C-XGBoost (treg)": {
+      "difference": -0.007634743880558514,
+      "ci_lower": -0.0353922937890277,
+      "ci_upper": 0.019641001272221306,
+      "significant": false
+    },
+    "C-XGBoost": {
+      "difference": -0.001680806671065127,
+      "ci_lower": -0.03409874087706301,
+      "ci_upper": 0.0286863917193216,
+      "significant": false
+    },
+    "Causal Forest": {
+      "difference": -0.015725853303361237,
+      "ci_lower": -0.04411846570199507,
+      "ci_upper": 0.015326701534717128,
+      "significant": false
+    },
+    "DR-Learner": {
+      "difference": -0.019322083470183493,
+      "ci_lower": -0.044720455099028354,
+      "ci_upper": 0.006880757326648685,
+      "significant": false
+    }
+  },
+  "selection_sensitivity": {
+    "primary (IPW policy value)": "T-LR",
+    "DR policy value": "T-LR",
+    "RATE (AUTOC) first": "T-LR",
+    "RATE (Qini) first": "C-XGBoost",
+    "DR tau-risk (min)": "R-Forest",
+    "IPW policy value, kappa = 0.95": "C-XGBoost",
+    "IPW policy value, kappa = 1.05": "T-LR"
+  }
+}
