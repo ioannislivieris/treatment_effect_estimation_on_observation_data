@@ -1,0 +1,41 @@
+{
+  "name": "Effect of Right Heart Catheterization on 30-Day Mortality in Critically Ill Patients",
+  "data": "https://hbiostat.org/data/repo/rhc.csv",
+
+  "treatment": {"column": "swang1", "treated_value": "RHC"},
+  "outcome":   {"column": "dth30", "positive_value": "Yes",
+                "type": "binary", "direction": "adverse"},
+
+  "covariates": ["age", "sex", "race", "income", "edu",
+                 "cat1", "ca",
+                 "cardiohx", "chfhx", "dementhx", "chrpulhx",
+                 "renalhx", "liverhx", "malighx", "immunhx", "amihx",
+                 "aps1", "meanbp1", "hrt1", "resp1",
+                 "temp1", "pafi1", "alb1", "crea1",
+                 "card", "resp", "neuro", "gastr",
+                 "renal", "meta", "hema", "seps"],
+  "categorical": "auto",
+
+  "problem_description": "problem_description.md",
+  "data_description": "data_description.md",
+  "actionable": true,
+
+  "split": {"eval_size": 0.2, "policy_size": 0.2, "seed": 1983, "stratify": "outcome"},
+  "n_bootstrap": 1000,
+
+  "propensity_tuning": {"max_depth": [3, 4, 5, 6, 8], "target_smd": 0.10, "cv": 5},
+
+  "_models_comment": "Hyperparameters are set in main.py (MODEL_PARAMS['rhc']).",
+  "models": {
+    "S-LR": {},
+    "T-LR": {},
+    "R-Forest": {},
+    "S-kNN": {},
+    "S-GBM": {},
+    "Dragonnet": {},
+    "C-XGBoost (treg)": {},
+    "C-XGBoost": {},
+    "Causal Forest": {},
+    "DR-Learner": {}
+  }
+}
